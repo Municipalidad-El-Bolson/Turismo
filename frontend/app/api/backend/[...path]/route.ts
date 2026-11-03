@@ -17,7 +17,9 @@ async function proxy(request: Request, context: RouteContext) {
     method: request.method,
     headers: {
       "Content-Type": request.headers.get("Content-Type") ?? "application/json",
+      ...(request.headers.get("Authorization") ? { Authorization: request.headers.get("Authorization")! } : {}),
     },
+    cache: "no-store",
     body,
   });
 
@@ -26,6 +28,7 @@ async function proxy(request: Request, context: RouteContext) {
     statusText: response.statusText,
     headers: {
       "Content-Type": response.headers.get("Content-Type") ?? "application/json",
+      "Cache-Control": "no-store",
     },
   });
 }

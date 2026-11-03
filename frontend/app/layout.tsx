@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Turismo MEB",
+  title: "Turismo",
   description: "Carga y control de ocupacion turistica",
 };
 

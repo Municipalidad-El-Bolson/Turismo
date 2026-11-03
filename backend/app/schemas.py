@@ -1,7 +1,8 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from .participation import validate_activity_dates
 
 
 class UserRole(StrEnum):
@@ -9,6 +10,17 @@ class UserRole(StrEnum):
     ADMIN = "admin"
     TOURISM = "tourism"
     MARKETING = "marketing"
+
+
+class TemporaryLeavePeriod(BaseModel):
+    start: date
+    end: date
+
+    @model_validator(mode="after")
+    def validate_period(self):
+        if self.end < self.start:
+            raise ValueError("El fin de la baja no puede ser anterior al inicio")
+        return self
 
 
 class User(BaseModel):
@@ -32,18 +44,22 @@ class User(BaseModel):
     units: int | None = None
     places: int | None = None
     accommodation_type: str | None = None
+    registration_date: date | None = None
+    commercial_closure_date: date | None = None
     temporary_leave_start: date | None = None
     temporary_leave_end: date | None = None
+    temporary_leave_history: list[TemporaryLeavePeriod] = Field(default_factory=list)
 
 
 class LoginRequest(BaseModel):
     user_id: str | None = None
     username: str | None = None
-    password: str | None = None
+    password: str | None = Field(default=None, max_length=256)
 
 
 class LoginResponse(BaseModel):
     user: User
+    access_token: str
 
 
 class EstablishmentCreate(BaseModel):
@@ -54,9 +70,17 @@ class EstablishmentCreate(BaseModel):
     units: int | None = Field(default=None, ge=0)
     places: int | None = Field(default=None, ge=0)
     accommodation_type: str | None = None
+    registration_date: date | None = None
+    commercial_closure_date: date | None = None
     temporary_leave_start: date | None = None
     temporary_leave_end: date | None = None
+    temporary_leave_history: list[TemporaryLeavePeriod] = Field(default_factory=list)
 
+
+    @model_validator(mode="after")
+    def validate_dates(self):
+        validate_activity_dates(self.model_dump())
+        return self
 
 class EstablishmentUpdate(BaseModel):
     parcel_number: str = Field(min_length=1)
@@ -66,9 +90,17 @@ class EstablishmentUpdate(BaseModel):
     units: int | None = Field(default=None, ge=0)
     places: int | None = Field(default=None, ge=0)
     accommodation_type: str | None = None
+    registration_date: date | None = None
+    commercial_closure_date: date | None = None
     temporary_leave_start: date | None = None
     temporary_leave_end: date | None = None
+    temporary_leave_history: list[TemporaryLeavePeriod] = Field(default_factory=list)
 
+
+    @model_validator(mode="after")
+    def validate_dates(self):
+        validate_activity_dates(self.model_dump())
+        return self
 
 class CorrectionRequestCreate(BaseModel):
     field_name: str = Field(min_length=2, max_length=80)
@@ -129,8 +161,14 @@ class EstablishmentSummary(BaseModel):
     units: int | None = None
     places: int | None = None
     accommodation_type: str | None = None
+    registration_date: date | None = None
+    commercial_closure_date: date | None = None
     temporary_leave_start: date | None = None
     temporary_leave_end: date | None = None
+    temporary_leave_history: list[TemporaryLeavePeriod] = Field(default_factory=list)
+    active_days: int | None = None
+    responded_days: int = 0
+    participation_percent: float | None = None
     response_count: int = 0
     last_response: date | None = None
 

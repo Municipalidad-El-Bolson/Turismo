@@ -1,6 +1,6 @@
-# Turismo MEB
+# Turismo
 
-Aplicacion web para que establecimientos carguen ocupacion semanal y para que usuarios MEB administren cumplimiento y estadisticas.
+Aplicacion web para que establecimientos carguen ocupacion semanal y para que usuarios de Turismo administren cumplimiento y estadisticas.
 
 ## Stack
 
@@ -61,19 +61,24 @@ npm run dev
 Frontend: http://localhost:3000  
 Backend: http://localhost:8000/docs
 
-## Usuarios de ejemplo
+## Accesos
 
-El backend crea usuarios demo al iniciar si no existen:
+- Emprendedores: ID numérico existente, sin contraseña, por decisión de la responsable. Conocer el ID permite operar ese establecimiento; no compartirlo públicamente.
+- Agencia: usuario y contraseña para administración, turismo y marketing. Las credenciales no se muestran en el login ni se incluyen en el repositorio.
+- La API emite sesiones opacas con vencimiento de 8 horas y valida identidad/rol. El frontend mantiene el token en memoria; recargar exige ingresar nuevamente.
+- No hay fallback demo ni importaciones automáticas al arrancar. No ejecutar seeders ni recrear volúmenes en producción.
+- Para renovar una credencial de agencia existente: backend/provision_credentials.py exige ID, rol y un archivo de salida privado fuera del repositorio; revoca sesiones previas. No usarlo para los emprendedores que ingresan por ID.
+- Se recomienda HTTPS; el despliegue actual solicitado usa HTTP.
 
-- Admin MEB: usuario `admin`, contrasena `admin123`
-- Establecimiento: ID `10000001`
-- Establecimiento: ID `10000002`
+## Cumplimiento diario
 
-Los nuevos establecimientos se crean desde el panel admin cargando nro. de parcela, nombre de alojamiento, direccion y telefono. El sistema genera automaticamente un ID aleatorio solo numerico; ese ID es el acceso que usa el establecimiento para cargar sus datos.
+Días respondidos únicos / días activos, desde el 1 de noviembre de 2026 hasta hoy (Argentina/Salta), descontando bajas comerciales y temporales, incluidos intervalos históricos superpuestos sin duplicar días. Ocupación cero cuenta como respuesta. Sin alta explícita se presume alta anterior al programa. Los administradores pueden cargar fechas e historial; los emprendedores solicitan correcciones desde Notificar error.
 
-Si ya habias levantado MongoDB antes de cambiar a IDs numericos, puede que queden registros demo viejos en la base. Para arrancar limpio en desarrollo podes recrear el volumen de Docker.
+## Pruebas
 
-La lista base de turismo 2026 se carga automaticamente desde `backend/app/establishments_seed.json`. Los telefonos locales `2944...` y `0294...` se normalizan como `+542944...` para prepararlos para WhatsApp.
+Unitarias: PYTHONPATH=backend python3 -m unittest discover -s backend/tests -p 'test_*.py'.
+Integración: backend/tests/integration_check.py requiere una base MongoDB vacía y desechable llamada turismo_integration_check, nunca producción.
+Ver evidencia y limitaciones en VALIDACION-2026-11-02.md.
 
 ## WhatsApp
 
@@ -162,7 +167,7 @@ Verify token: el valor de WHATSAPP_VERIFY_TOKEN
 Para probar envio saliente de texto desde el contenedor:
 
 ```bash
-docker compose exec backend python -c "import asyncio; from app.whatsapp import send_text_message; asyncio.run(send_text_message('549XXXXXXXXXX', 'Mensaje de prueba desde Turismo MEB'))"
+docker compose exec backend python -c "import asyncio; from app.whatsapp import send_text_message; asyncio.run(send_text_message('549XXXXXXXXXX', 'Mensaje de prueba desde Turismo'))"
 ```
 
 ## Proximos pasos sugeridos

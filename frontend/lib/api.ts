@@ -21,8 +21,14 @@ export type User = {
   units?: number;
   places?: number;
   accommodation_type?: string;
+  registration_date?: string;
+  commercial_closure_date?: string;
   temporary_leave_start?: string;
   temporary_leave_end?: string;
+  temporary_leave_history?: { start: string; end: string }[];
+  active_days?: number | null;
+  responded_days?: number;
+  participation_percent?: number | null;
   response_count?: number;
   last_response?: string;
 };
@@ -112,8 +118,14 @@ export type EstablishmentSummary = {
   units?: number;
   places?: number;
   accommodation_type?: string;
+  registration_date?: string;
+  commercial_closure_date?: string;
   temporary_leave_start?: string;
   temporary_leave_end?: string;
+  temporary_leave_history?: { start: string; end: string }[];
+  active_days?: number | null;
+  responded_days?: number;
+  participation_percent?: number | null;
   response_count?: number;
   last_response?: string;
 };
@@ -126,8 +138,11 @@ export type EstablishmentPayload = {
   units?: number;
   places?: number;
   accommodation_type?: string;
+  registration_date?: string;
+  commercial_closure_date?: string;
   temporary_leave_start?: string;
   temporary_leave_end?: string;
+  temporary_leave_history?: { start: string; end: string }[];
 };
 
 export type CorrectionRequest = {
@@ -180,11 +195,14 @@ function apiUrl() {
   return "/api/backend";
 }
 
+let accessToken: string | null = null;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${apiUrl()}${path}`, {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(accessToken ? { Authorization: "Bearer " + accessToken } : {}),
       ...init?.headers,
     },
   });
@@ -197,11 +215,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
-  login: (userId: string) => request<{ user: User }>("/auth/login", {
+  setToken: (token: string | null) => { accessToken = token; },
+  logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }).finally(() => { accessToken = null; }),
+  login: (userId: string) => request<{ user: User; access_token: string }>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ user_id: userId }),
   }),
-  adminLogin: (username: string, password: string) => request<{ user: User }>("/auth/login", {
+  adminLogin: (username: string, password: string) => request<{ user: User; access_token: string }>("/auth/login", {
     method: "POST",
     body: JSON.stringify({ username, password }),
   }),
@@ -287,76 +307,3 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 };
-
-export const demoUsers: User[] = [
-  {
-    id: "23713213",
-    role: "establishment",
-    display_name: "CAMPING El pinar dormis",
-    establishment_name: "CAMPING El pinar dormis",
-    accommodation_name: "CAMPING El pinar dormis",
-    parcel_number: "8040",
-    address: "SUBIDA DE LA CRUZ 1121",
-    phone: "+542944102774",
-    whatsapp: "+542944102774",
-    social_reason: "CARDARELLI ANA MARIA",
-    category_number: 6,
-    category_numbers: [6],
-    accommodation_type: "Campings",
-    accommodation_types: ["Campings", "Dormis"],
-    habilitation_number: "8040",
-    units: 11,
-    places: 28,
-  },
-  {
-    id: "10000002",
-    role: "establishment",
-    display_name: "Cabanas Rio",
-    establishment_name: "Cabanas Rio",
-    accommodation_name: "Cabanas Rio",
-    parcel_number: "204",
-    address: "Costanera 456",
-    phone: "+5492901000002",
-    whatsapp: "+5492901000002",
-  },
-  {
-    id: "meb-admin",
-    role: "admin",
-    display_name: "Admin MEB",
-  },
-  {
-    id: "meb-turismo",
-    role: "tourism",
-    display_name: "Equipo Turismo",
-  },
-  {
-    id: "meb-marketing",
-    role: "marketing",
-    display_name: "Marketing MEB",
-  },
-];
-
-export const demoEntries: Entry[] = [
-  {
-    id: "1",
-    establishment_id: "23713213",
-    establishment_name: "CAMPING El pinar dormis",
-    week_start: "2026-05-18",
-    occupancy_segment: "camping",
-    occupied_places: 18,
-    occupied_units: 7,
-    created_at: "2026-05-18T10:00:00Z",
-    updated_at: "2026-05-18T10:00:00Z",
-  },
-  {
-    id: "2",
-    establishment_id: "23713213",
-    establishment_name: "CAMPING El pinar dormis",
-    week_start: "2026-05-25",
-    occupancy_segment: "dormis",
-    occupied_places: 6,
-    occupied_units: 2,
-    created_at: "2026-05-25T10:00:00Z",
-    updated_at: "2026-05-25T10:00:00Z",
-  },
-];

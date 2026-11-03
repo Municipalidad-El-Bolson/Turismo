@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   AlertTriangle,
@@ -35,8 +35,6 @@ import {
   TypeStatsRow,
   User,
   api,
-  demoEntries,
-  demoUsers,
 } from "../lib/api";
 
 function mondayOf(date: Date) {
@@ -77,7 +75,8 @@ function calendarDaysFor(value: string) {
 const missingFieldLabels: Record<string, string> = {
   occupied_places: "plazas ocupadas",
   occupied_units: "unidades ocupadas",
-  period_entries: "carga del periodo",
+  period_entries: "días activos sin responder",
+  registration_date: "fecha de alta",
 };
 
 const accommodationTypes = [
@@ -182,39 +181,12 @@ const whatsappApiTemplateNames: Record<string, string> = {
 
 const whatsappApiEstimatedCostArs = 37.68;
 
-const demoAccesses = [
-  {
-    title: "Admin MEB",
-    description: "Acceso total",
-    username: "admin",
-    password: "admin123",
-  },
-  {
-    title: "Turismo",
-    description: "Ranking de respuestas",
-    username: "turismo",
-    password: "turismo123",
-  },
-  {
-    title: "Marketing",
-    description: "Graficos y estadisticas",
-    username: "marketing",
-    password: "marketing123",
-  },
-];
-
-const demoEstablishmentAccess = {
-  title: "Camping y dormis demo",
-  description: "Carga por tipo",
-  id: "23713213",
-};
-
 function buildAssistedMessage(template: string, establishmentName: string, detail: string, periodStart: string) {
   const cleanDetail = detail.trim() || "Sin detalle adicional.";
 
   if (template === "missing_data") {
     return (
-      `Hola, ${establishmentName}. Desde Turismo MEB te informamos que tu carga del periodo iniciado el ${periodStart} quedo incompleta.\n\n` +
+      `Hola, ${establishmentName}. Desde Turismo te informamos que tu carga del periodo iniciado el ${periodStart} quedo incompleta.\n\n` +
       `Detalle: ${cleanDetail}\n\n` +
       "Por favor, revisa la informacion cargada para completar el registro.\n\nMuchas gracias."
     );
@@ -222,7 +194,7 @@ function buildAssistedMessage(template: string, establishmentName: string, detai
 
   if (template === "admin_notice") {
     return (
-      `Hola, ${establishmentName}. Desde Turismo MEB necesitamos comunicarnos por una consulta administrativa vinculada al establecimiento.\n\n` +
+      `Hola, ${establishmentName}. Desde Turismo necesitamos comunicarnos por una consulta administrativa vinculada al establecimiento.\n\n` +
       `Detalle: ${cleanDetail}\n\n` +
       "Por favor, responde este mensaje cuando puedas.\n\nMuchas gracias."
     );
@@ -233,7 +205,7 @@ function buildAssistedMessage(template: string, establishmentName: string, detai
   }
 
   return (
-    `Hola, ${establishmentName}. Te recordamos cargar la informacion de ocupacion correspondiente al periodo iniciado el ${periodStart} en el sistema de Turismo MEB.\n\n` +
+    `Hola, ${establishmentName}. Te recordamos cargar la informacion de ocupacion correspondiente al periodo iniciado el ${periodStart} en el sistema de Turismo.\n\n` +
     `Detalle: ${cleanDetail}\n\nMuchas gracias.`
   );
 }
@@ -243,7 +215,7 @@ function buildGroupAssistedMessage(template: string, detail: string, periodStart
 
   if (template === "missing_data") {
     return (
-      `Hola. Desde Turismo MEB les informamos que hay cargas del periodo iniciado el ${periodStart} pendientes o incompletas.\n\n` +
+      `Hola. Desde Turismo les informamos que hay cargas del periodo iniciado el ${periodStart} pendientes o incompletas.\n\n` +
       `Detalle: ${cleanDetail}\n\n` +
       "Por favor, revisen la informacion cargada para completar el registro.\n\nMuchas gracias."
     );
@@ -251,7 +223,7 @@ function buildGroupAssistedMessage(template: string, detail: string, periodStart
 
   if (template === "admin_notice") {
     return (
-      "Hola. Desde Turismo MEB necesitamos compartir una consulta administrativa vinculada a los establecimientos.\n\n" +
+      "Hola. Desde Turismo necesitamos compartir una consulta administrativa vinculada a los establecimientos.\n\n" +
       `Detalle: ${cleanDetail}\n\n` +
       "Por favor, respondan este mensaje cuando puedan.\n\nMuchas gracias."
     );
@@ -262,7 +234,7 @@ function buildGroupAssistedMessage(template: string, detail: string, periodStart
   }
 
   return (
-    `Hola. Desde Turismo MEB les recordamos cargar la informacion de ocupacion correspondiente al periodo iniciado el ${periodStart}.\n\n` +
+    `Hola. Desde Turismo les recordamos cargar la informacion de ocupacion correspondiente al periodo iniciado el ${periodStart}.\n\n` +
     `Detalle: ${cleanDetail}\n\nMuchas gracias.`
   );
 }
@@ -307,13 +279,14 @@ function hasCampingDormisOptions(establishment?: User | EstablishmentSummary | n
 
 export default function Home() {
   const [user, setUser] = useState<User | null>(null);
-  const [entries, setEntries] = useState<Entry[]>(demoEntries);
+  const [entries, setEntries] = useState<Entry[]>([]);
   const [compliance, setCompliance] = useState<Compliance[]>([]);
-  const [stats, setStats] = useState<StatsResponse>(demoStats);
-  const [statsAvailability, setStatsAvailability] = useState<StatsAvailability>(demoStatsAvailability);
+  const [stats, setStats] = useState<StatsResponse>({ period: "monthly", weeks: 0, rows: [], type_rows: [] });
+  const [statsAvailability, setStatsAvailability] = useState<StatsAvailability>({ years: [], months_by_year: {} });
   const [establishments, setEstablishments] = useState<EstablishmentSummary[]>([]);
   const [correctionRequests, setCorrectionRequests] = useState<CorrectionRequest[]>([]);
   const [lastCreatedId, setLastCreatedId] = useState("");
+  const [agencyLogin, setAgencyLogin] = useState(false);
   const [loginId, setLoginId] = useState("");
   const [adminUsername, setAdminUsername] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
@@ -332,7 +305,7 @@ export default function Home() {
   const [statsWeekStart, setStatsWeekStart] = useState(currentWeek);
   const [statsRangeStart, setStatsRangeStart] = useState(currentWeek);
   const [statsRangeEnd, setStatsRangeEnd] = useState(todayDate);
-  const [message, setMessage] = useState("Modo demo activo hasta conectar el backend.");
+  const [message, setMessage] = useState("");
 
   const isAdmin = user?.role === "admin";
   const isTourism = user?.role === "tourism";
@@ -351,10 +324,11 @@ export default function Home() {
       return;
     }
 
-    const demo = demoUsers.find((item) => item.id === cleanUserId);
     try {
       const response = await api.login(cleanUserId);
       setLoginError("");
+      api.setToken(response.access_token);
+      setAdminPassword("");
       setUser(response.user);
       setMessage("Conectado al backend.");
       if (response.user.role === "establishment") {
@@ -371,15 +345,7 @@ export default function Home() {
         await loadStatsData(response.user.id);
       }
     } catch {
-      setLoginError(demo ? "" : "No encontramos un establecimiento con ese ID.");
-      setUser(demo ?? null);
-      setMessage(demo ? "Backend no disponible: usando datos demo." : "No se encontro un usuario con ese ID.");
-      if (demo?.role === "admin") {
-        setCompliance(demoCompliance);
-        setStats(demoStats);
-        setStatsAvailability(demoStatsAvailability);
-        setEstablishments(demoEstablishments);
-      }
+      setUser(null); setLoginError("No se pudo ingresar. Revisa el ID y la conexión.");
     }
   }
 
@@ -393,6 +359,8 @@ export default function Home() {
     try {
       const response = await api.adminLogin(adminUsername.trim(), adminPassword.trim());
       setLoginError("");
+      api.setToken(response.access_token);
+      setAdminPassword("");
       setUser(response.user);
       setMessage("Conectado al backend.");
       if (response.user.role === "admin") {
@@ -405,36 +373,7 @@ export default function Home() {
         await loadStatsData(response.user.id);
       }
     } catch {
-      if (adminUsername.trim() === "admin" && adminPassword.trim() === "admin123") {
-        const demoAdmin = demoUsers.find((item) => item.role === "admin");
-        setUser(demoAdmin ?? null);
-        setCompliance(demoCompliance);
-        setStats(demoStats);
-        setStatsAvailability(demoStatsAvailability);
-        setEstablishments(demoEstablishments);
-        setLoginError("");
-        setMessage("Backend no disponible: usando admin demo.");
-        return;
-      }
-      if (adminUsername.trim() === "turismo" && adminPassword.trim() === "turismo123") {
-        const demoTourism = demoUsers.find((item) => item.role === "tourism");
-        setUser(demoTourism ?? null);
-        setEstablishments(demoEstablishments);
-        setLoginError("");
-        setMessage("Backend no disponible: usando turismo demo.");
-        return;
-      }
-      if (adminUsername.trim() === "marketing" && adminPassword.trim() === "marketing123") {
-        const demoMarketing = demoUsers.find((item) => item.role === "marketing");
-        setUser(demoMarketing ?? null);
-        setStats(demoStats);
-        setStatsAvailability(demoStatsAvailability);
-        setLoginError("");
-        setMessage("Backend no disponible: usando marketing demo.");
-        return;
-      }
-      setLoginError("Usuario o contrasena incorrectos.");
-      setMessage("Usuario o contrasena incorrectos.");
+      setUser(null); setLoginError("No se pudo ingresar. Revisa las credenciales y la conexión.");
     }
   }
 
@@ -458,23 +397,7 @@ export default function Home() {
       ]);
       setMessage("Carga guardada.");
     } catch {
-      const localEntry: Entry = {
-        id: `${user.id}-${weekStart}`,
-        establishment_id: user.id,
-        establishment_name: user.establishment_name ?? user.display_name,
-        week_start: weekStart,
-        occupancy_segment: occupancySegment,
-        occupied_places: occupiedPlaces,
-        occupied_units: occupiedUnits,
-        notes,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      };
-      setEntries((current) => [
-        localEntry,
-        ...current.filter((entry) => entry.week_start !== weekStart || (entry.occupancy_segment ?? "general") !== occupancySegment),
-      ]);
-      setMessage("Guardado local demo. Con MongoDB activo se persiste en la API.");
+      setMessage("No se pudo guardar la carga. Los datos no se guardaron.");
     }
   }
 
@@ -485,8 +408,7 @@ export default function Home() {
       setEntries((current) => current.filter((entry) => entry.week_start !== weekStartToDelete || (entry.occupancy_segment ?? "general") !== segmentToDelete));
       setMessage("Carga eliminada.");
     } catch {
-      setEntries((current) => current.filter((entry) => entry.week_start !== weekStartToDelete || (entry.occupancy_segment ?? "general") !== segmentToDelete));
-      setMessage("Carga eliminada en modo demo.");
+      setMessage("No se pudo eliminar la carga.");
     }
   }
 
@@ -510,12 +432,7 @@ export default function Home() {
       if (nextStatsMonth !== statsMonth) setStatsMonth(nextStatsMonth);
       setMessage("Panel admin actualizado.");
     } catch {
-      setCompliance(demoCompliance);
-      setStats(demoStats);
-      setStatsAvailability(demoStatsAvailability);
-      setEstablishments(demoEstablishments);
-      setCorrectionRequests([]);
-      setMessage("Backend no disponible: panel admin en modo demo.");
+      setCompliance([]); setEstablishments([]); setCorrectionRequests([]); setStats({ period, weeks: 0, rows: [], type_rows: [] }); setMessage("No se pudo cargar el panel.");
     }
   }
 
@@ -555,9 +472,7 @@ export default function Home() {
       if (nextStatsMonth !== statsMonth) setStatsMonth(nextStatsMonth);
       setMessage("Estadisticas actualizadas.");
     } catch {
-      setStats(demoStats);
-      setStatsAvailability(demoStatsAvailability);
-      setMessage("Backend no disponible: estadisticas demo.");
+      setStats({ period, weeks: 0, rows: [], type_rows: [] }); setStatsAvailability({ years: [], months_by_year: {} }); setMessage("No se pudieron cargar las estadísticas.");
     }
   }
 
@@ -567,8 +482,7 @@ export default function Home() {
       setCompliance(complianceResponse);
       setMessage("Cumplimiento actualizado.");
     } catch {
-      setCompliance(demoCompliance);
-      setMessage("Backend no disponible: cumplimiento demo.");
+      setCompliance([]); setMessage("No se pudo cargar el cumplimiento.");
     }
   }
 
@@ -610,8 +524,7 @@ export default function Home() {
       setEstablishments(establishmentsResponse);
       setMessage("Listado de turismo actualizado.");
     } catch {
-      setEstablishments(demoEstablishments);
-      setMessage("Backend no disponible: listado turismo demo.");
+      setEstablishments([]); setMessage("No se pudo cargar el listado.");
     }
   }
 
@@ -671,7 +584,7 @@ export default function Home() {
     try {
       setSelectedProfileEntries(await api.entries(user.id, establishment.id));
     } catch {
-      setSelectedProfileEntries(demoEntries.filter((entry) => entry.establishment_id === establishment.id));
+      setSelectedProfileEntries([]); setMessage("No se pudieron cargar las respuestas del establecimiento.");
     }
   }
 
@@ -733,11 +646,11 @@ export default function Home() {
           <div className="login-hero-panel">
             <div className="brand-lockup">
               <LogoMark className="brand-logo hero-logo" src="/el-bolson-logo-transparent.png" />
-              <p className="eyebrow">Turismo MEB</p>
+              <p className="eyebrow">Turismo</p>
             </div>
             <h1>Control de carga y ocupacion semanal</h1>
             <p className="lede">
-              Ingreso simple para establecimientos y tablero de seguimiento para usuarios MEB.
+              Ingreso simple para establecimientos y tablero de seguimiento para usuarios de Turismo.
             </p>
             <div className="login-highlight-grid">
               <span>Ocupacion</span>
@@ -745,35 +658,20 @@ export default function Home() {
               <span>Estadisticas</span>
             </div>
           </div>
-          <div className="login-actions" aria-label="Usuarios demo">
+          <div className="login-actions" aria-label="Acceso al sistema">
             {loginError ? (
               <div className="login-error" role="alert">
                 <AlertTriangle size={18} />
                 <span>{loginError}</span>
               </div>
             ) : null}
-            <form className="login-card meb-login-card" onSubmit={(event) => { event.preventDefault(); loginAdmin(); }}>
+            {agencyLogin ? <form className="login-card meb-login-card" onSubmit={(event) => { event.preventDefault(); loginAdmin(); }}>
               <div className="panel-title card-title">
                 <div>
                   <Users size={21} />
-                  <h2>Usuarios MEB</h2>
+                  <h2>Usuarios de Turismo</h2>
                 </div>
                 <LogoMark className="brand-logo card-logo" />
-              </div>
-              <div className="login-credential-strip">
-                {demoAccesses.map((access) => (
-                  <button
-                    key={access.username}
-                    type="button"
-                    onClick={() => {
-                      setAdminUsername(access.username);
-                      setAdminPassword(access.password);
-                      setLoginError("");
-                    }}
-                  >
-                    {access.title}
-                  </button>
-                ))}
               </div>
               <label>
                 Usuario
@@ -791,8 +689,7 @@ export default function Home() {
                 <LogIn size={18} />
                 <span>Ingresar</span>
               </button>
-            </form>
-            <form className="login-card establishment-login-card" onSubmit={(event) => { event.preventDefault(); login(loginId); }}>
+            </form> : <form className="login-card establishment-login-card" onSubmit={(event) => { event.preventDefault(); login(loginId); }}>
               <div className="panel-title card-title">
                 <div>
                   <Building2 size={21} />
@@ -800,23 +697,13 @@ export default function Home() {
                 </div>
                 <LogoMark className="brand-logo card-logo" />
               </div>
-              <button
-                className="login-demo-fill"
-                type="button"
-                onClick={() => {
-                  setLoginId(demoEstablishmentAccess.id);
-                  setLoginError("");
-                }}
-              >
-                Usar ID demo: {demoEstablishmentAccess.id}
-              </button>
               <label>
                 ID numerico
                 <input
                   aria-label="ID de emprendimiento"
                   inputMode="numeric"
                   pattern="[0-9]*"
-                  placeholder={demoEstablishmentAccess.id}
+                  placeholder="Tu ID de emprendimiento"
                   value={loginId}
                   onChange={(event) => { setLoginId(event.target.value.replace(/\D/g, "")); setLoginError(""); }}
                 />
@@ -825,7 +712,10 @@ export default function Home() {
                 <LogIn size={18} />
                 <span>Ingresar</span>
               </button>
-            </form>
+            </form>}
+            <button type="button" className="secondary-button" onClick={() => { setAgencyLogin(!agencyLogin); setLoginError(""); setAdminPassword(""); }}>
+              {agencyLogin ? "Volver al acceso de emprendedores" : "Empleado de la Agencia de Turismo"}
+            </button>
           </div>
         </section>
       </main>
@@ -838,11 +728,11 @@ export default function Home() {
         <div className="topbar-brand">
           <LogoMark className="brand-logo topbar-logo" src="/el-bolson-logo-title.png" />
           <div>
-            <p className="eyebrow">Turismo MEB</p>
+            <p className="eyebrow">Turismo</p>
             <h1>{panelTitle(user)}</h1>
           </div>
         </div>
-        <button className="icon-button" onClick={() => setUser(null)} title="Salir">
+        <button className="icon-button" onClick={async () => { try { await api.logout(); } finally { setUser(null); } }} title="Salir">
           <LogOut size={19} />
         </button>
       </header>
@@ -1000,6 +890,10 @@ function EstablishmentPanel(props: {
   onCreateCorrectionRequest: (payload: CorrectionRequestPayload) => void;
 }) {
   const correctionFields = [
+    { value: "temporary_leave_end", label: "Fin de baja temporal", current: props.establishment.temporary_leave_end },
+    { value: "temporary_leave_start", label: "Inicio de baja temporal", current: props.establishment.temporary_leave_start },
+    { value: "commercial_closure_date", label: "Fecha de baja comercial", current: props.establishment.commercial_closure_date },
+    { value: "registration_date", label: "Fecha de alta", current: props.establishment.registration_date },
     { value: "accommodation_name", label: "Nombre de alojamiento", current: props.establishment.accommodation_name ?? props.establishment.establishment_name },
     { value: "social_reason", label: "Razon social", current: props.establishment.social_reason },
     { value: "address", label: "Direccion", current: props.establishment.address },
@@ -1012,6 +906,7 @@ function EstablishmentPanel(props: {
     { value: "places", label: "Plazas habilitadas", current: formatOptionalNumber(props.establishment.places) },
     { value: "accommodation_type", label: "Tipo de alojamiento", current: props.establishment.accommodation_type },
   ];
+  const correctionDialog = useRef<HTMLDialogElement>(null);
   const [correctionField, setCorrectionField] = useState(correctionFields[0].value);
   const [correctionValue, setCorrectionValue] = useState("");
   const [correctionNotes, setCorrectionNotes] = useState("");
@@ -1098,6 +993,11 @@ function EstablishmentPanel(props: {
           <span className="count-badge">ID {props.establishment.id}</span>
         </div>
         <div className="profile-grid merchant-data-grid">
+          <ProfileField label="Historial de bajas temporales" value={props.establishment.temporary_leave_history?.map(p => `${p.start} al ${p.end}`).join("; ") || "Sin bajas históricas registradas"} />
+          <ProfileField label="Fin de baja temporal" value={props.establishment.temporary_leave_end} />
+          <ProfileField label="Inicio de baja temporal" value={props.establishment.temporary_leave_start} />
+          <ProfileField label="Fecha de baja comercial" value={props.establishment.commercial_closure_date} />
+          <ProfileField label="Fecha de alta" value={props.establishment.registration_date || "Activo desde siempre"} />
           <ProfileField label="Nombre de alojamiento" value={props.establishment.accommodation_name ?? props.establishment.establishment_name} />
           <ProfileField label="Razon social" value={props.establishment.social_reason} />
           <ProfileField label="Direccion" value={props.establishment.address} />
@@ -1111,14 +1011,17 @@ function EstablishmentPanel(props: {
           <ProfileField label="Unidades habilitadas" value={formatOptionalNumber(props.establishment.units)} />
           <ProfileField label="Plazas habilitadas" value={formatOptionalNumber(props.establishment.places)} />
         </div>
+        <button className="secondary-button inline-button" type="button" onClick={() => correctionDialog.current?.showModal()}>Notificar error</button>
+        <dialog ref={correctionDialog} className="panel correction-dialog" aria-labelledby="correction-title">
+        <button type="button" className="secondary-button" onClick={() => correctionDialog.current?.close()} aria-label="Cerrar notificación">Cerrar</button>
         <form className="correction-request-form" onSubmit={submitCorrectionRequest}>
           <div>
-            <strong>Alerta de correccion</strong>
+            <strong id="correction-title">Notificar error en mis datos</strong>
             <small>La solicitud queda pendiente hasta que un usuario admin la autorice.</small>
           </div>
           <label>
             Dato a corregir
-            <select value={correctionField} onChange={(event) => setCorrectionField(event.target.value)}>
+            <select value={correctionField} onChange={(event) => { setCorrectionField(event.target.value); setCorrectionValue(""); }}>
               {correctionFields.map((field) => <option key={field.value} value={field.value}>{field.label}</option>)}
             </select>
           </label>
@@ -1128,7 +1031,7 @@ function EstablishmentPanel(props: {
           </label>
           <label>
             Dato correcto
-            <input value={correctionValue} onChange={(event) => setCorrectionValue(event.target.value)} required />
+            <input type={["registration_date", "commercial_closure_date", "temporary_leave_start", "temporary_leave_end"].includes(correctionField) ? "date" : "text"} value={correctionValue} onChange={(event) => setCorrectionValue(event.target.value)} required />
           </label>
           <label>
             Comentario
@@ -1139,6 +1042,7 @@ function EstablishmentPanel(props: {
             <span>Enviar alerta</span>
           </button>
         </form>
+        </dialog>
       </section>
 
       <section className="workspace-grid">
@@ -1306,7 +1210,7 @@ function TourismPanel(props: {
   }, [props.establishments, search]);
   const totalResponses = props.establishments.reduce((sum, item) => sum + (item.response_count ?? 0), 0);
   const activeRespondents = props.establishments.filter((item) => (item.response_count ?? 0) > 0).length;
-  const maxResponses = Math.max(...props.establishments.map((item) => item.response_count ?? 0), 1);
+
 
   return (
     <section className="tourism-dashboard">
@@ -1314,7 +1218,7 @@ function TourismPanel(props: {
         <div>
           <p className="eyebrow">Equipo Turismo</p>
           <h2>Ranking de respuestas</h2>
-          <p>Listado operativo de alojamientos ordenado desde quienes mas cargaron hasta quienes menos respondieron.</p>
+          <p>Días respondidos sobre días activos desde el alta hasta hoy, excluyendo bajas. Ordenados por porcentaje de cumplimiento.</p>
         </div>
         <div className="dashboard-hero-mark">
           <LogoMark className="dashboard-logo" src="/el-bolson-logo-transparent.png" />
@@ -1344,6 +1248,7 @@ function TourismPanel(props: {
           <div className="panel-title">
             <ClipboardList size={21} />
             <h2>Alojamientos por participacion</h2>
+            <p>Porcentaje acumulado desde el 01/11/2026, descontando bajas temporales.</p>
           </div>
           <button className="secondary-button inline-button" type="button" onClick={props.onRefresh}>
             Actualizar
@@ -1360,15 +1265,15 @@ function TourismPanel(props: {
         </div>
         <div className="tourism-ranking-list">
           {filteredEstablishments.map((item, index) => {
-            const responseCount = item.response_count ?? 0;
-            const width = Math.max(6, Math.round((responseCount / maxResponses) * 100));
+            const responseCount = item.responded_days ?? 0;
+            const width = item.participation_percent ?? 0;
             return (
               <article className="tourism-ranking-item" key={item.id}>
                 <div className="ranking-position">{index + 1}</div>
                 <div className="ranking-main">
                   <div className="ranking-title-row">
                     <strong>{item.accommodation_name ?? item.establishment_name}</strong>
-                    <span>{responseCount} respuesta{responseCount === 1 ? "" : "s"}</span>
+                    <span>{item.participation_percent == null ? "Sin días evaluables" : item.participation_percent.toFixed(1) + "%"} · {responseCount}/{item.active_days ?? "—"} días</span>
                   </div>
                   <div className="ranking-progress">
                     <span style={{ width: `${width}%` }} />
@@ -1445,8 +1350,13 @@ function AdminPanel(props: {
   const [editUnits, setEditUnits] = useState("");
   const [editPlaces, setEditPlaces] = useState("");
   const [editAccommodationType, setEditAccommodationType] = useState(accommodationTypes[0]);
+  const [editRegistrationDate, setEditRegistrationDate] = useState("");
+  const [editCommercialClosureDate, setEditCommercialClosureDate] = useState("");
   const [editTemporaryLeaveStart, setEditTemporaryLeaveStart] = useState("");
   const [editTemporaryLeaveEnd, setEditTemporaryLeaveEnd] = useState("");
+  const [editLeaveHistory, setEditLeaveHistory] = useState<{ start: string; end: string }[]>([]);
+  const [historyStart, setHistoryStart] = useState("");
+  const [historyEnd, setHistoryEnd] = useState("");
   const [establishmentSearch, setEstablishmentSearch] = useState("");
   const [complianceSearch, setComplianceSearch] = useState("");
   const [complianceStatusFilter, setComplianceStatusFilter] = useState("all");
@@ -1606,8 +1516,13 @@ function AdminPanel(props: {
     setEditUnits(formatEditNumber(establishment.units));
     setEditPlaces(formatEditNumber(establishment.places));
     setEditAccommodationType(establishment.accommodation_type ?? accommodationTypes[0]);
+    setEditRegistrationDate(establishment.registration_date ?? "");
+    setEditCommercialClosureDate(establishment.commercial_closure_date ?? "");
     setEditTemporaryLeaveStart(establishment.temporary_leave_start ?? "");
     setEditTemporaryLeaveEnd(establishment.temporary_leave_end ?? "");
+    setEditLeaveHistory(establishment.temporary_leave_history ?? []);
+    setHistoryStart("");
+    setHistoryEnd("");
     setEditingProfile(true);
   }
 
@@ -1620,8 +1535,11 @@ function AdminPanel(props: {
       units: parseOptionalNumber(editUnits),
       places: parseOptionalNumber(editPlaces),
       accommodation_type: editAccommodationType,
+      registration_date: editRegistrationDate || undefined,
+      commercial_closure_date: editCommercialClosureDate || undefined,
       temporary_leave_start: editTemporaryLeaveStart || undefined,
       temporary_leave_end: editTemporaryLeaveEnd || undefined,
+      temporary_leave_history: editLeaveHistory,
     });
     setEditingProfile(false);
   }
@@ -1821,8 +1739,21 @@ function AdminPanel(props: {
               </label>
               <label>Unidades<input type="number" min="0" value={editUnits} onChange={(event) => setEditUnits(event.target.value)} /></label>
               <label>Plazas<input type="number" min="0" value={editPlaces} onChange={(event) => setEditPlaces(event.target.value)} /></label>
+              <label>Fecha de alta<input type="date" value={editRegistrationDate} onChange={(event) => setEditRegistrationDate(event.target.value)} /></label>
+              <label>Fecha de baja comercial<input type="date" value={editCommercialClosureDate} onChange={(event) => setEditCommercialClosureDate(event.target.value)} /></label>
               <label>Baja temporal desde<input type="date" value={editTemporaryLeaveStart} onChange={(event) => setEditTemporaryLeaveStart(event.target.value)} /></label>
               <label>Baja temporal hasta<input type="date" value={editTemporaryLeaveEnd} onChange={(event) => setEditTemporaryLeaveEnd(event.target.value)} /></label>
+              <section>
+                <h4>Historial de bajas temporales</h4>
+                <p>Los períodos se conservan al guardar. Bajas consideradas desde el 01/03/2026; el porcentaje cuenta desde el 01/11/2026.</p>
+                {editLeaveHistory.map((period, index) => <p key={index}>{period.start} al {period.end}</p>)}
+                <label>Inicio histórico<input type="date" value={historyStart} onChange={(event) => setHistoryStart(event.target.value)} /></label>
+                <label>Fin histórico<input type="date" min={historyStart} value={historyEnd} onChange={(event) => setHistoryEnd(event.target.value)} /></label>
+                <button type="button" disabled={!historyStart || !historyEnd || historyEnd < historyStart} onClick={() => {
+                  if (!editLeaveHistory.some(p => p.start === historyStart && p.end === historyEnd)) setEditLeaveHistory([...editLeaveHistory, { start: historyStart, end: historyEnd }]);
+                  setHistoryStart(""); setHistoryEnd("");
+                }}>Agregar al historial</button>
+              </section>
             </div>
           ) : (
             <div className="profile-grid">
@@ -1838,7 +1769,10 @@ function AdminPanel(props: {
               <ProfileField label="Nomenclatura" value={props.selectedProfile.nomenclature} />
               <ProfileField label="Unidades habilitadas" value={formatOptionalNumber(props.selectedProfile.units)} />
               <ProfileField label="Plazas habilitadas" value={formatOptionalNumber(props.selectedProfile.places)} />
+              <ProfileField label="Fecha de alta" value={props.selectedProfile.registration_date || "Activo desde siempre"} />
+              <ProfileField label="Fecha de baja comercial" value={props.selectedProfile.commercial_closure_date} />
               <ProfileField label="Baja temporal" value={formatTemporaryLeave(props.selectedProfile)} />
+              <ProfileField label="Historial de bajas temporales" value={props.selectedProfile.temporary_leave_history?.map(p => `${p.start} al ${p.end}`).join("; ") || "Sin bajas históricas registradas"} />
             </div>
           )}
           <div className="table profile-entries-scroll">
@@ -2066,7 +2000,7 @@ function AdminPanel(props: {
       <section className="dashboard-view">
         <div className="dashboard-hero">
           <div>
-            <p className="eyebrow">Panel MEB</p>
+            <p className="eyebrow">Panel de Turismo</p>
             <h2>Dashboard de ocupacion turistica</h2>
             <p>Vista general para seguir participacion, respuestas y ocupacion por tipo de alojamiento.</p>
           </div>
@@ -2762,7 +2696,7 @@ function StatsEmptyState(props: { hasPeriodData: boolean; activeCategories: numb
         <div className="stats-empty-facts">
           <span>{props.activeCategories} categorias activas en este periodo</span>
           <span>Campings participan solo de diciembre a marzo</span>
-          <span>Las bajas temporales solo afectan estadisticas</span>
+          <span>Las bajas temporales se excluyen del porcentaje de cumplimiento diario</span>
         </div>
       </div>
     </div>
@@ -2770,7 +2704,7 @@ function StatsEmptyState(props: { hasPeriodData: boolean; activeCategories: numb
 }
 
 function StatsCharts(props: { rows: TypeStatsRow[] }) {
-  const rows = props.rows.length ? props.rows : demoStats.type_rows;
+  const rows = props.rows;
   const [activePieIndex, setActivePieIndex] = useState(0);
   const pieRows = useMemo(() => {
     const sortedRows = [...rows].sort((a, b) => b.response_count - a.response_count);
@@ -3052,149 +2986,3 @@ function parseOptionalNumber(value: string) {
   const trimmed = value.trim();
   return trimmed ? Number(trimmed) : undefined;
 }
-
-const demoCompliance: Compliance[] = [
-  {
-    establishment_id: "23713213",
-    establishment_name: "CAMPING El pinar dormis",
-    whatsapp: "+542944102774",
-    week_start: currentWeek,
-    completed: true,
-    missing_fields: [],
-    status: "complete",
-  },
-  {
-    establishment_id: "10000002",
-    establishment_name: "Cabanas Rio",
-    whatsapp: "+5492901000002",
-    week_start: currentWeek,
-    completed: false,
-    missing_fields: ["occupied_places", "occupied_units"],
-    status: "missing",
-  },
-];
-
-const demoStats: StatsResponse = {
-  period: "monthly",
-  year: 2026,
-  month: 6,
-  week_start: currentWeek,
-  range_start: currentWeek,
-  range_end: todayDate,
-  weeks: 4,
-  rows: [
-    { label: "2026-05", occupied_places: 120, occupied_units: 48, entries: 6 },
-    { label: "2026-06", occupied_places: 42, occupied_units: 16, entries: 2 },
-  ],
-  type_rows: [
-    {
-      accommodation_type: "Hoteles / hosterias",
-      establishments: 11,
-      participant_establishments: 4,
-      participation_percent: 36.36,
-      expected_responses: 44,
-      response_count: 7,
-      missing_responses: 37,
-      response_rate_percent: 15.91,
-      occupied_places: 18,
-      available_places: 1680,
-      respondent_available_places: 520,
-      occupancy_rate_percent: 1.07,
-      occupied_units: 7,
-      available_units: 680,
-      respondent_available_units: 210,
-      unit_occupancy_percent: 1.03,
-    },
-    {
-      accommodation_type: "Apart / cabanas",
-      establishments: 10,
-      participant_establishments: 2,
-      participation_percent: 20,
-      expected_responses: 40,
-      response_count: 8,
-      missing_responses: 32,
-      response_rate_percent: 20,
-      occupied_places: 24,
-      available_places: 400,
-      respondent_available_places: 180,
-      occupancy_rate_percent: 6,
-      occupied_units: 9,
-      available_units: 200,
-      respondent_available_units: 80,
-      unit_occupancy_percent: 4.5,
-    },
-    {
-      accommodation_type: "Campings",
-      establishments: 8,
-      participant_establishments: 3,
-      participation_percent: 37.5,
-      expected_responses: 32,
-      response_count: 5,
-      missing_responses: 27,
-      response_rate_percent: 15.63,
-      occupied_places: 24,
-      available_places: 460,
-      respondent_available_places: 188,
-      occupancy_rate_percent: 5.22,
-      occupied_units: 9,
-      available_units: 142,
-      respondent_available_units: 48,
-      unit_occupancy_percent: 6.34,
-    },
-    {
-      accommodation_type: "Hostels",
-      establishments: 7,
-      participant_establishments: 3,
-      participation_percent: 42.86,
-      expected_responses: 28,
-      response_count: 4,
-      missing_responses: 24,
-      response_rate_percent: 14.29,
-      occupied_places: 20,
-      available_places: 560,
-      respondent_available_places: 240,
-      occupancy_rate_percent: 3.57,
-      occupied_units: 8,
-      available_units: 224,
-      respondent_available_units: 96,
-      unit_occupancy_percent: 3.57,
-    },
-  ],
-};
-
-const demoStatsAvailability: StatsAvailability = {
-  years: [2026],
-  months_by_year: {
-    "2026": [5, 6],
-  },
-};
-
-const demoEstablishments: EstablishmentSummary[] = [
-  {
-    id: "23713213",
-    establishment_name: "CAMPING El pinar dormis",
-    accommodation_name: "CAMPING El pinar dormis",
-    parcel_number: "8040",
-    address: "SUBIDA DE LA CRUZ 1121",
-    phone: "+542944102774",
-    category_number: 6,
-    category_numbers: [6],
-    accommodation_types: ["Campings", "Dormis"],
-    units: 11,
-    places: 28,
-    accommodation_type: "Campings",
-    whatsapp: "+542944102774",
-  },
-  {
-    id: "10000002",
-    establishment_name: "Cabanas Rio",
-    accommodation_name: "Cabanas Rio",
-    parcel_number: "204",
-    address: "Costanera 456",
-    phone: "+5492901000002",
-    units: 5,
-    places: 10,
-    accommodation_type: "Apart / cabanas",
-    whatsapp: "+5492901000002",
-  },
-];

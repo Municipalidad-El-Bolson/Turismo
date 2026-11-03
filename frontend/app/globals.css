@@ -2321,3 +2321,6 @@ button.table-row {
     min-width: 960px;
   }
 }
+
+.correction-dialog { width: min(640px, calc(100vw - 32px)); max-height: 85vh; overflow-y: auto; margin: auto; }
+.correction-dialog::backdrop { background: rgb(0 0 0 / 45%); }

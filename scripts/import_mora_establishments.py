@@ -298,7 +298,7 @@ def build_user_documents(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
         {
             "_id": "meb-admin",
             "role": "admin",
-            "display_name": "Admin MEB",
+            "display_name": "Administración",
             "username": "admin",
             "password": "admin123",
             "seed_source": "mora_ultima_etapa_2026",

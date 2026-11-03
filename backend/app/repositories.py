@@ -1,5 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 from hmac import compare_digest
+from zoneinfo import ZoneInfo
+from .participation import archived_leave_before_update, program_participation as daily_participation, validate_activity_dates
 import json
 from pathlib import Path
 from secrets import randbelow
@@ -13,7 +15,13 @@ from .schemas import CorrectionRequestCreate, EstablishmentCreate, Establishment
 SEED_FILE = Path(__file__).with_name("establishments_seed.json")
 OCCUPANCY_SEED_FILE = Path(__file__).with_name("occupancy_seed.json")
 
+DATE_FIELDS = {"registration_date", "commercial_closure_date", "temporary_leave_start", "temporary_leave_end"}
+
 CORRECTION_FIELDS = {
+    "registration_date": "Fecha de alta",
+    "commercial_closure_date": "Fecha de baja comercial",
+    "temporary_leave_start": "Inicio de baja temporal",
+    "temporary_leave_end": "Fin de baja temporal",
     "accommodation_name": "Nombre de alojamiento",
     "social_reason": "Razon social",
     "address": "Direccion",
@@ -170,8 +178,12 @@ def serialize_user(document: dict) -> dict:
         "units": document.get("units"),
         "places": document.get("places"),
         "accommodation_type": document.get("accommodation_type") or infer_accommodation_type(establishment_name),
+        **{field: serialize_optional_date(document.get(field)) for field in ("registration_date", "commercial_closure_date")},
+        **{field: document.get(field) for field in ("active_days", "participation_percent")},
+        "responded_days": document.get("responded_days", 0),
         "temporary_leave_start": serialize_optional_date(document.get("temporary_leave_start")),
         "temporary_leave_end": serialize_optional_date(document.get("temporary_leave_end")),
+        "temporary_leave_history": [{"start": serialize_optional_date(p["start"]), "end": serialize_optional_date(p["end"])} for p in document.get("temporary_leave_history", [])],
         "response_count": document.get("response_count", 0),
         "last_response": serialize_optional_date(document.get("last_response")),
     }
@@ -237,7 +249,7 @@ async def seed_demo_data() -> None:
         {
             "$set": {
                 "role": UserRole.ADMIN,
-                "display_name": "Admin MEB",
+                "display_name": "Administración",
                 "username": "admin",
                 "password": "admin123",
             }
@@ -261,7 +273,7 @@ async def seed_demo_data() -> None:
         {
             "$set": {
                 "role": UserRole.MARKETING,
-                "display_name": "Marketing MEB",
+                "display_name": "Marketing",
                 "username": "marketing",
                 "password": "marketing123",
             }
@@ -421,6 +433,7 @@ async def response_counts_by_establishment() -> dict[str, dict]:
                 "_id": "$establishment_id",
                 "response_count": {"$sum": 1},
                 "last_response": {"$max": "$week_start"},
+                "response_dates": {"$addToSet": "$week_start"},
             }
         }
     ]
@@ -429,6 +442,7 @@ async def response_counts_by_establishment() -> dict[str, dict]:
         counts[document["_id"]] = {
             "response_count": document["response_count"],
             "last_response": document["last_response"],
+            "response_dates": document["response_dates"],
         }
     return counts
 
@@ -436,12 +450,14 @@ async def response_counts_by_establishment() -> dict[str, dict]:
 async def list_establishments(sort_by_response_count: bool = False) -> list[dict]:
     cursor = get_database().users.find({"role": UserRole.ESTABLISHMENT}).sort("establishment_name", ASCENDING)
     response_counts = await response_counts_by_establishment()
+    today = datetime.now(ZoneInfo("America/Argentina/Salta")).date()
     establishments = []
     async for document in cursor:
         document.update(response_counts.get(document["_id"], {}))
+        document.update(daily_participation(document, document.get("response_dates", []), today))
         establishments.append(serialize_user(document))
     if sort_by_response_count:
-        establishments.sort(key=lambda item: (-item["response_count"], item["establishment_name"].lower()))
+        establishments.sort(key=lambda item: (item["participation_percent"] is None, -(item["participation_percent"] or 0), item["establishment_name"].lower()))
     return establishments
 
 
@@ -461,6 +477,9 @@ async def create_establishment(payload: EstablishmentCreate) -> dict:
             "units": payload.units,
             "places": payload.places,
             "accommodation_type": payload.accommodation_type or infer_accommodation_type(payload.accommodation_name),
+            "temporary_leave_history": [{"start": date_to_datetime(p.start), "end": date_to_datetime(p.end)} for p in payload.temporary_leave_history],
+            "registration_date": date_to_datetime(payload.registration_date),
+            "commercial_closure_date": date_to_datetime(payload.commercial_closure_date),
             "temporary_leave_start": date_to_datetime(payload.temporary_leave_start),
             "temporary_leave_end": date_to_datetime(payload.temporary_leave_end),
         }
@@ -471,6 +490,7 @@ async def create_establishment(payload: EstablishmentCreate) -> dict:
         return serialize_user(document)
 
     raise DuplicateKeyError("Could not generate a unique establishment ID")
+
 
 
 async def update_establishment(establishment_id: str, payload: EstablishmentUpdate) -> dict | None:
@@ -485,12 +505,23 @@ async def update_establishment(establishment_id: str, payload: EstablishmentUpda
         "units": payload.units,
         "places": payload.places,
         "accommodation_type": payload.accommodation_type or infer_accommodation_type(payload.accommodation_name),
+        "registration_date": date_to_datetime(payload.registration_date),
+        "commercial_closure_date": date_to_datetime(payload.commercial_closure_date),
         "temporary_leave_start": date_to_datetime(payload.temporary_leave_start),
         "temporary_leave_end": date_to_datetime(payload.temporary_leave_end),
     }
+    # Append-only history: empty lists and old clients cannot erase prior periods.
+    periods = [{"start": date_to_datetime(p.start), "end": date_to_datetime(p.end)} for p in payload.temporary_leave_history]
+    previous = await find_user(establishment_id)
+    if previous:
+        periods.extend({"start": date_to_datetime(p["start"]), "end": date_to_datetime(p["end"])}
+                       for p in archived_leave_before_update(previous, update))
+    mutation = {"$set": update}
+    if periods:
+        mutation["$addToSet"] = {"temporary_leave_history": {"$each": periods}}
     result = await get_database().users.update_one(
         {"_id": establishment_id, "role": UserRole.ESTABLISHMENT},
-        {"$set": update},
+        mutation,
     )
     if result.matched_count == 0:
         return None
@@ -520,6 +551,10 @@ async def create_correction_request(establishment_id: str, payload: CorrectionRe
         raise ValueError("Field cannot be corrected from this form")
     if payload.field_name in {"units", "places"} and not payload.requested_value.strip().isdigit():
         raise ValueError("Capacity corrections must be numeric")
+
+    if payload.field_name in DATE_FIELDS:
+        value = date.fromisoformat(payload.requested_value)
+        validate_activity_dates({**establishment, payload.field_name: value})
 
     now = datetime.now(UTC)
     current_value = establishment.get(payload.field_name)
@@ -565,6 +600,13 @@ async def review_correction_request(request_id: str, status: str) -> dict | None
         request["reviewed_at"] = request.get("reviewed_at")
         return serialize_correction_request(request)
 
+    archived_periods = []
+    if status == "approved" and request["field_name"] in DATE_FIELDS:
+        establishment = await find_user(request["establishment_id"])
+        proposed = {**establishment, request["field_name"]: date.fromisoformat(request["requested_value"])}
+        validate_activity_dates(proposed)
+        archived_periods = archived_leave_before_update(establishment, proposed)
+
     now = datetime.now(UTC)
     update = {"status": status, "reviewed_at": now}
     await db.correction_requests.update_one({"_id": object_id}, {"$set": update})
@@ -574,6 +616,8 @@ async def review_correction_request(request_id: str, status: str) -> dict | None
         value: str | int | None = request["requested_value"]
         if request["field_name"] in {"units", "places"}:
             value = int(value)
+        if request["field_name"] in DATE_FIELDS:
+            value = date_to_datetime(date.fromisoformat(value))
         establishment_update = {request["field_name"]: value}
         if request["field_name"] == "accommodation_name":
             establishment_update.update(
@@ -588,9 +632,14 @@ async def review_correction_request(request_id: str, status: str) -> dict | None
             )
         if request["field_name"] == "phone":
             establishment_update["whatsapp"] = request["requested_value"]
+        mutation = {"$set": establishment_update}
+        if archived_periods:
+            mutation["$addToSet"] = {"temporary_leave_history": {"$each": [
+                {"start": date_to_datetime(p["start"]), "end": date_to_datetime(p["end"])} for p in archived_periods
+            ]}}
         await db.users.update_one(
             {"_id": request["establishment_id"], "role": UserRole.ESTABLISHMENT},
-            {"$set": establishment_update},
+            mutation,
         )
 
     return serialize_correction_request(request)

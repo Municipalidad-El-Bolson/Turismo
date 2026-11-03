@@ -1,14 +1,18 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+from .participation import program_participation as daily_participation
 import hashlib
 import hmac
 import json
 import logging
 
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pymongo.errors import DuplicateKeyError
 
 from .config import settings
+from .auth import authenticate, session_user, token_digest
+from .database import get_database
 from .database import close_database, connect_database
 from .repositories import (
     aggregate_stats,
@@ -57,7 +61,7 @@ from .whatsapp import send_template_message, whatsapp_configured
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="Turismo MEB API", version="0.1.0")
+app = FastAPI(title="Turismo API", version="0.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -72,7 +76,9 @@ app.add_middleware(
 async def startup() -> None:
     await connect_database()
     await ensure_indexes()
-    await seed_demo_data()
+    await get_database().auth_sessions.create_index("expires_at", expireAfterSeconds=0)
+    await get_database().login_attempts.create_index("expires_at", expireAfterSeconds=0)
+    # Import/demo routines are manual: do not overwrite data on startup.
 
 
 @app.on_event("shutdown")
@@ -80,10 +86,10 @@ async def shutdown() -> None:
     await close_database()
 
 
-async def get_current_user(user_id: str = Query(..., alias="userId")) -> User:
-    user = await find_user(user_id)
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid user")
+async def get_current_user(authorization: str | None = Header(default=None), user_id: str | None = Query(default=None, alias="userId")) -> User:
+    user = await session_user(authorization)
+    if user_id and user_id != user["_id"]:
+        raise HTTPException(403, "No puedes usar la identidad de otro usuario")
     return User(**serialize_user(user))
 
 
@@ -125,8 +131,14 @@ def establishment_summary(user: dict) -> EstablishmentSummary:
         units=user["units"],
         places=user["places"],
         accommodation_type=user["accommodation_type"],
+        registration_date=user.get("registration_date"),
+        commercial_closure_date=user.get("commercial_closure_date"),
+        active_days=user.get("active_days"),
+        responded_days=user.get("responded_days", 0),
+        participation_percent=user.get("participation_percent"),
         temporary_leave_start=user["temporary_leave_start"],
         temporary_leave_end=user["temporary_leave_end"],
+        temporary_leave_history=user.get("temporary_leave_history", []),
         response_count=user["response_count"],
         last_response=user["last_response"],
     )
@@ -252,20 +264,17 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
 
 @app.post("/auth/login", response_model=LoginResponse)
 async def login(payload: LoginRequest) -> LoginResponse:
-    if payload.username and payload.password:
-        user = await find_admin_by_credentials(payload.username, payload.password)
-    elif payload.user_id:
-        if not payload.user_id.isdigit():
-            raise HTTPException(status_code=400, detail="Establishment ID must be numeric")
-        user = await find_user(payload.user_id)
-        if user and user["role"] != UserRole.ESTABLISHMENT:
-            raise HTTPException(status_code=403, detail="Use admin credentials")
-    else:
-        raise HTTPException(status_code=400, detail="Missing login credentials")
+    identifier = (payload.user_id or payload.username or "").strip()
+    if not identifier or (not payload.user_id and not payload.password):
+        raise HTTPException(401, "Completa las credenciales")
+    user, token = await authenticate(identifier, payload.password, establishment=bool(payload.user_id))
+    return LoginResponse(user=User(**serialize_user(user)), access_token=token)
 
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    return LoginResponse(user=User(**serialize_user(user)))
+
+@app.post("/auth/logout")
+async def logout(authorization: str | None = Header(default=None), _: User = Depends(get_current_user)):
+    await get_database().auth_sessions.delete_one({"_id": token_digest(authorization[7:])})
+    return {"ok": True}
 
 
 @app.get("/establishments", response_model=list[EstablishmentSummary])
@@ -293,7 +302,10 @@ async def edit_establishment(
     payload: EstablishmentUpdate,
     _: User = Depends(require_admin),
 ) -> EstablishmentSummary:
-    user = await update_establishment(establishment_id, payload)
+    try:
+        user = await update_establishment(establishment_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not user:
         raise HTTPException(status_code=404, detail="Establishment not found")
     return establishment_summary(user)
@@ -377,7 +389,10 @@ async def review_correction(
     payload: CorrectionReview,
     _: User = Depends(require_admin),
 ) -> CorrectionRequest:
-    request = await review_correction_request(request_id, payload.status)
+    try:
+        request = await review_correction_request(request_id, payload.status)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not request:
         raise HTTPException(status_code=404, detail="Correction request not found")
     return CorrectionRequest(**request)
@@ -414,15 +429,13 @@ async def build_compliance_statuses(week_start: date, compliance_period: str = "
     statuses: list[ComplianceStatus] = []
     for establishment in await list_establishments():
         entries = await list_entries_between(establishment["id"], start, end)
-        missing_fields = []
-        valid_entries = [
-            entry for entry in entries
-            if entry["occupied_places"] > 0 or entry["occupied_units"] > 0
-        ]
-        if not valid_entries:
-            missing_fields = ["period_entries"]
-
-        completed = len(missing_fields) == 0
+        daily = daily_participation(
+            establishment, [entry["week_start"] for entry in entries],
+            datetime.now(ZoneInfo("America/Argentina/Salta")).date(), start, end - timedelta(days=1),
+        )
+        missing_fields = (["registration_date"] if daily["active_days"] is None else
+                          ["period_entries"] if daily["responded_days"] < daily["active_days"] else [])
+        completed = not missing_fields
         statuses.append(
             ComplianceStatus(
                 establishment_id=establishment["id"],
