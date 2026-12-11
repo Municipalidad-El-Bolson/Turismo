@@ -2324,3 +2324,22 @@ button.table-row {
 
 .correction-dialog { width: min(640px, calc(100vw - 32px)); max-height: 85vh; overflow-y: auto; margin: auto; }
 .correction-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+
+/* Provider layout and compact editor. */
+.merchant-profile-panel { margin-bottom: 18px; }
+.merchant-profile-panel > .panel-header { margin-bottom: 0; }
+.merchant-profile-panel + .workspace-grid { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); }
+.merchant-load-panel, .merchant-history-panel { min-width: 0; }
+.merchant-history-panel .table { overflow-x: auto; }
+.merchant-history-panel .table-row { min-width: 420px; padding: 10px 0; }
+.entry-observation { grid-column: 1 / -1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; margin-bottom: 6px; border-radius: 8px; background: var(--green-soft); line-height: 1.5; }
+.entry-edit-dialog { width: min(480px, calc(100vw - 32px)); max-height: 85dvh; overflow-y: auto; margin: auto; border-radius: 16px; }
+.entry-edit-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.entry-edit-dialog fieldset { display: grid; gap: 14px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.entry-edit-dialog p { margin-bottom: 0; }
+.entry-edit-actions { display: flex; gap: 12px; }
+.entry-edit-actions .primary-button { width: auto; flex: 1; }
+@media (max-width: 820px) {
+  .merchant-profile-panel + .workspace-grid { grid-template-columns: minmax(0, 1fr); }
+  .merchant-history-panel .table-row { grid-template-columns: 1.1fr 0.7fr 0.6fr 0.6fr 78px; }
+}

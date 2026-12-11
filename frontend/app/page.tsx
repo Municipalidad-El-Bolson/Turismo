@@ -377,9 +377,15 @@ export default function Home() {
     }
   }
 
-  async function saveEntry() {
-    if (!user) return;
-    const payload = {
+  async function saveEntry(edited?: Entry) {
+    if (!user) return false;
+    const payload = edited ? {
+      week_start: edited.week_start,
+      occupancy_segment: edited.occupancy_segment ?? "general",
+      occupied_places: edited.occupied_places,
+      occupied_units: edited.occupied_units,
+      notes: edited.notes ?? "",
+    } : {
       week_start: weekStart,
       occupancy_segment: occupancySegment,
       occupied_places: occupiedPlaces,
@@ -396,8 +402,10 @@ export default function Home() {
         ),
       ]);
       setMessage("Carga guardada.");
+      return true;
     } catch {
       setMessage("No se pudo guardar la carga. Los datos no se guardaron.");
+      return false;
     }
   }
 
@@ -883,7 +891,7 @@ function EstablishmentPanel(props: {
   onPlacesChange: (value: number) => void;
   onUnitsChange: (value: number) => void;
   onNotesChange: (value: string) => void;
-  onSave: () => void;
+  onSave: (edited?: Entry) => Promise<boolean>;
   onSelectEmptyDate: (date: string) => void;
   onEdit: (entry: Entry) => void;
   onDelete: (weekStart: string, occupancySegment: OccupancySegment) => void;
@@ -910,10 +918,10 @@ function EstablishmentPanel(props: {
   const [profileExpanded, setProfileExpanded] = useState(false);
   const loadForm = useRef<HTMLFormElement>(null);
 
+  const [editingEntry, setEditingEntry] = useState<Entry | null>(null);
+
   function editEntry(entry: Entry) {
-    props.onEdit(entry);
-    loadForm.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    loadForm.current?.querySelector<HTMLInputElement>('input[type="number"]')?.focus({ preventScroll: true });
+    setEditingEntry({ ...entry });
   }
   const [correctionField, setCorrectionField] = useState(correctionFields[0].value);
   const [correctionValue, setCorrectionValue] = useState("");
@@ -985,6 +993,7 @@ function EstablishmentPanel(props: {
 
   return (
     <>
+      {editingEntry && <EntryEditDialog entry={editingEntry} onSave={props.onSave} onClose={() => setEditingEntry(null)} />}
       <section className="status-strip">
         <div className={hasCurrentWeek ? "status ok" : "status warn"}>
           {hasCurrentWeek ? <CheckCircle2 size={20} /> : <AlertTriangle size={20} />}
@@ -1096,7 +1105,7 @@ function EstablishmentPanel(props: {
                     key={date}
                     type="button"
                     title={entry ? "Editar carga" : "Cargar este dia"}
-                    onClick={() => entry ? props.onEdit(entry) : props.onSelectEmptyDate(date)}
+                    onClick={() => entry ? editEntry(entry) : props.onSelectEmptyDate(date)}
                   >
                     <span>{parseDateInput(date).getDate()}</span>
                     {dayEntries.length ? <small>{dayPlaces}p / {dayUnits}u</small> : <small>Pendiente</small>}
@@ -1190,12 +1199,66 @@ function EstablishmentPanel(props: {
                     <Trash2 size={16} />
                   </button>
                 </span>
+                <EntryObservation notes={entry.notes} />
               </div>
             ))}
           </div>
         </section>
       </section>
     </>
+  );
+}
+
+function EntryEditDialog({ entry, onSave, onClose }: {
+  entry: Entry;
+  onSave: (edited?: Entry) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [draft, setDraft] = useState({ ...entry });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      if (await onSave(draft)) onClose();
+      else setError("No se pudo guardar. Tus cambios siguen aquí para reintentar.");
+    } catch {
+      setError("No se pudo guardar. Tus cambios siguen aquí para reintentar.");
+    } finally { setSaving(false); }
+  }
+  return (
+    <dialog ref={dialog} className="panel entry-edit-dialog" aria-labelledby="entry-edit-title" onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
+      <form onSubmit={submit}>
+        <h2 id="entry-edit-title">Editar carga del día</h2>
+        <p>{entry.week_start} · {occupancySegmentLabels[(entry.occupancy_segment ?? "general") as OccupancySegment]}</p>
+        <fieldset disabled={saving}>
+          <div className="field-grid">
+            <label>Plazas ocupadas<input autoFocus type="number" min="0" step="1" required value={draft.occupied_places} onChange={(event) => setDraft({ ...draft, occupied_places: Number(event.target.value) })} /></label>
+            <label>Unidades ocupadas<input type="number" min="0" step="1" required value={draft.occupied_units} onChange={(event) => setDraft({ ...draft, occupied_units: Number(event.target.value) })} /></label>
+          </div>
+          <label>Observaciones<textarea value={draft.notes ?? ""} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></label>
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+        <div className="entry-edit-actions">
+          <button type="button" className="secondary-button" disabled={saving} onClick={onClose}>Cancelar</button>
+          <button type="submit" className="primary-button" disabled={saving}>{saving ? "Guardando…" : "Guardar cambios"}</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+function EntryObservation({ notes }: { notes?: string }) {
+  if (!notes?.trim()) return null;
+  return (
+    <div className="entry-observation">
+      <strong>Observaciones: </strong>{notes}
+    </div>
   );
 }
 
@@ -1801,6 +1864,7 @@ function AdminPanel(props: {
                 <span>{occupancySegmentLabels[(entry.occupancy_segment ?? "general") as OccupancySegment]}</span>
                 <strong>{entry.occupied_places}</strong>
                 <strong>{entry.occupied_units}</strong>
+                <EntryObservation notes={entry.notes} />
               </div>
             ))}
           </div>
