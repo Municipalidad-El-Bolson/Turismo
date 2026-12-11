@@ -907,6 +907,14 @@ function EstablishmentPanel(props: {
     { value: "accommodation_type", label: "Tipo de alojamiento", current: props.establishment.accommodation_type },
   ];
   const correctionDialog = useRef<HTMLDialogElement>(null);
+  const [profileExpanded, setProfileExpanded] = useState(false);
+  const loadForm = useRef<HTMLFormElement>(null);
+
+  function editEntry(entry: Entry) {
+    props.onEdit(entry);
+    loadForm.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    loadForm.current?.querySelector<HTMLInputElement>('input[type="number"]')?.focus({ preventScroll: true });
+  }
   const [correctionField, setCorrectionField] = useState(correctionFields[0].value);
   const [correctionValue, setCorrectionValue] = useState("");
   const [correctionNotes, setCorrectionNotes] = useState("");
@@ -990,8 +998,12 @@ function EstablishmentPanel(props: {
             <Building2 size={21} />
             <h2>Mis datos del establecimiento</h2>
           </div>
-          <span className="count-badge">ID {props.establishment.id}</span>
+          <button type="button" className="secondary-button" aria-expanded={profileExpanded} aria-controls="merchant-profile-details" onClick={() => setProfileExpanded((expanded) => !expanded)}>
+            {profileExpanded ? "Minimizar datos" : "Ver mis datos"}
+          </button>
         </div>
+        <div id="merchant-profile-details" hidden={!profileExpanded}>
+        <span className="count-badge">ID {props.establishment.id}</span>
         <div className="profile-grid merchant-data-grid">
           <ProfileField label="Historial de bajas temporales" value={props.establishment.temporary_leave_history?.map(p => `${p.start} al ${p.end}`).join("; ") || "Sin bajas históricas registradas"} />
           <ProfileField label="Fin de baja temporal" value={props.establishment.temporary_leave_end} />
@@ -1043,13 +1055,14 @@ function EstablishmentPanel(props: {
           </button>
         </form>
         </dialog>
+        </div>
       </section>
 
       <section className="workspace-grid">
-        <form className="panel merchant-load-panel" onSubmit={(event) => { event.preventDefault(); props.onSave(); }}>
+        <form ref={loadForm} className="panel merchant-load-panel" onSubmit={(event) => { event.preventDefault(); props.onSave(); }}>
           <div className="panel-title">
             <CalendarDays size={21} />
-            <h2>Carga diaria</h2>
+            <h2>{props.entries.some((entry) => entry.week_start === props.weekStart && (entry.occupancy_segment ?? "general") === props.occupancySegment) ? "Editar carga del día" : "Carga diaria"}</h2>
           </div>
           <label>
             Dia
@@ -1170,7 +1183,7 @@ function EstablishmentPanel(props: {
                 <strong>{entry.occupied_places}</strong>
                 <strong>{entry.occupied_units}</strong>
                 <span className="row-actions">
-                  <button className="icon-button compact-icon" type="button" title="Editar carga" onClick={() => props.onEdit(entry)}>
+                  <button className="icon-button compact-icon" type="button" title="Editar carga" onClick={() => editEntry(entry)}>
                     <Pencil size={16} />
                   </button>
                   <button className="icon-button compact-icon danger-icon" type="button" title="Eliminar carga" onClick={() => props.onDelete(entry.week_start, (entry.occupancy_segment ?? "general") as OccupancySegment)}>
