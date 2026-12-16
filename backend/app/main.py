@@ -282,10 +282,13 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
 
 @app.post("/auth/login", response_model=LoginResponse)
 async def login(payload: LoginRequest) -> LoginResponse:
-    identifier = (payload.habilitation_number or payload.username or "").strip()
-    if not identifier or (payload.habilitation_number is None and not payload.password):
+    merchant = payload.user_id is not None or payload.habilitation_number is not None
+    if sum(value is not None for value in (payload.user_id, payload.habilitation_number, payload.username)) != 1:
+        raise HTTPException(401, "Elegí un solo tipo de acceso: HC, ID o usuario del personal")
+    identifier = (payload.user_id or payload.habilitation_number or payload.username or "").strip()
+    if not identifier or (not merchant and not payload.password):
         raise HTTPException(401, "Completa las credenciales")
-    user, token = await authenticate(identifier, payload.password, establishment=payload.habilitation_number is not None)
+    user, token = await authenticate(identifier, payload.password, establishment=merchant, by_id=payload.user_id is not None)
     return LoginResponse(user=User(**serialize_user(user)), access_token=token)
 
 

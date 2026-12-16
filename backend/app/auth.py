@@ -32,7 +32,7 @@ def token_digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-async def authenticate(identifier, password, establishment=False):
+async def authenticate(identifier, password, establishment=False, by_id=False):
     db = get_database()
     now = datetime.now(UTC)
     key = token_digest(("establishment:" if establishment else "agency:") + identifier)
@@ -49,8 +49,8 @@ async def authenticate(identifier, password, establishment=False):
         matches = await db.users.find({
             "role": "establishment",
             "habilitation_number": {"$regex": r"^\s*" + re.escape(identifier) + r"\s*$"},
-        }).limit(2).to_list(length=2) if identifier else []
-        user = matches[0] if len(matches) == 1 else None
+        }).limit(2).to_list(length=2) if identifier and not by_id else []
+        user = await db.users.find_one({"_id": identifier, "role": "establishment"}) if by_id else (matches[0] if len(matches) == 1 else None)
         valid = bool(identifier) and len(identifier) <= 100
     else:
         user = await db.users.find_one({"username": identifier})

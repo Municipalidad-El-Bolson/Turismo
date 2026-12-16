@@ -224,9 +224,9 @@ export const api = {
   saveMeeting: (payload: MeetingPayload, id?: string) => request<Meeting>(id ? `/tourism/meetings/${encodeURIComponent(id)}` : "/tourism/meetings", { method: id ? "PUT" : "POST", body: JSON.stringify(payload) }),
   setToken: (token: string | null) => { accessToken = token; },
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }).finally(() => { accessToken = null; }),
-  login: (userId: string) => request<{ user: User; access_token: string }>("/auth/login", {
+  login: (userId: string, method: "hc" | "id" = "hc") => request<{ user: User; access_token: string }>("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ habilitation_number: userId }),
+    body: JSON.stringify(method === "id" ? { user_id: userId } : { habilitation_number: userId }),
   }),
   adminLogin: (username: string, password: string) => request<{ user: User; access_token: string }>("/auth/login", {
     method: "POST",

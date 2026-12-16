@@ -18,6 +18,18 @@ test('merchant login sends habilitation, never the internal ID', async () => {
   } finally { globalThis.fetch = original; }
 });
 
+test('explicit ID login sends only user_id', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.deepEqual(JSON.parse(options.body), { user_id: '123' });
+      return Response.json({ user: { id: '123' }, access_token: 'fixture' });
+    };
+    const response = await api.login('123', 'id');
+    assert.equal(response.user.id, '123');
+  } finally { globalThis.fetch = original; }
+});
+
 test('delete accepts 204, preserves errors and save returns updated data', async () => {
   const original = globalThis.fetch;
   const entry = { week_start: '2026-12-01', occupied_places: 4, occupied_units: 2, occupancy_segment: 'general' };

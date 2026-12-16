@@ -52,6 +52,7 @@ class User(BaseModel):
 
 
 class LoginRequest(BaseModel):
+    user_id: str | None = Field(default=None, max_length=100)
     habilitation_number: str | None = Field(default=None, max_length=100)
     username: str | None = None
     password: str | None = Field(default=None, max_length=256)

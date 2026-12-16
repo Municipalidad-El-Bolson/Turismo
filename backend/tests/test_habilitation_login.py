@@ -45,7 +45,24 @@ class LoginTests(unittest.IsolatedAsyncioTestCase):
         user,_=await self.auth('0012/2026',None,True)
         self.assertEqual(user['_id'],'internal-1')
         self.assertEqual(self.db.auth_sessions.insert_one.call_args.args[0]['user_id'],'internal-1')
-    async def test_old_id_rejected(self):
+    async def test_id_mode_accepts_old_id_with_duplicate_hc(self):
+        self.db.users.rows=[self.merchant(id="123"), self.merchant(id="456")]
+        user,_=await self.auth("123",None,True,by_id=True)
+        self.assertEqual(user["_id"],"123")
+    async def test_id_mode_accepts_missing_hc(self):
+        self.db.users.rows=[self.merchant(id="123",number="")]
+        user,_=await self.auth("123",None,True,by_id=True)
+        self.assertEqual(user["_id"],"123")
+    async def test_collision_resolved_by_explicit_mode(self):
+        self.db.users.rows=[self.merchant(id="123",number="999"), self.merchant(id="456",number="123")]
+        user,_=await self.auth("123",None,True,by_id=True)
+        self.assertEqual(user["_id"],"123")
+        user,_=await self.auth("123",None,True)
+        self.assertEqual(user["_id"],"456")
+    async def test_id_cannot_access_staff(self):
+        self.db.users.rows=[dict(self.merchant(id="123"),role="admin")]
+        with self.assertRaises(HTTPException): await self.auth("123",None,True,by_id=True)
+    async def test_old_id_rejected_in_hc_mode(self):
         self.db.users.rows=[self.merchant(id='123')]; await self.denied('123')
     async def test_duplicate_rejected(self):
         self.db.users.rows=[self.merchant(),self.merchant('other')]; await self.denied('0012/2026')

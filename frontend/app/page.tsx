@@ -289,6 +289,7 @@ export default function Home() {
   const [correctionRequests, setCorrectionRequests] = useState<CorrectionRequest[]>([]);
   const [lastCreatedId, setLastCreatedId] = useState("");
   const [agencyLogin, setAgencyLogin] = useState(false);
+  const [loginMethod, setLoginMethod] = useState<"hc" | "id">("hc");
   const [loginId, setLoginId] = useState("");
   const [adminUsername, setAdminUsername] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
@@ -321,13 +322,13 @@ export default function Home() {
   async function login(userId: string) {
     const cleanUserId = userId.trim();
     if (!cleanUserId) {
-      setLoginError("Ingresá el número de habilitación del establecimiento.");
-      setMessage("Ingresá tu número de habilitación.");
+      setLoginError("Ingresá tu HC o tu ID, según la opción elegida.");
+      setMessage("Elegí HC o ID y completá el número correspondiente.");
       return;
     }
 
     try {
-      const response = await api.login(cleanUserId);
+      const response = await api.login(cleanUserId, loginMethod);
       setLoginError("");
       api.setToken(response.access_token);
       setAdminPassword("");
@@ -347,7 +348,7 @@ export default function Home() {
         await loadStatsData(response.user.id);
       }
     } catch {
-      setUser(null); setLoginError("No se pudo ingresar. Revisá la habilitación y la conexión.");
+      setUser(null); setLoginError("No se pudo ingresar. Revisá el tipo de acceso y el número. Si tu HC es compartida, elegí ID y usá tu ID anterior.");
     }
   }
 
@@ -707,12 +708,19 @@ export default function Home() {
                 </div>
                 <LogoMark className="brand-logo card-logo" />
               </div>
+              <label>Tipo de acceso
+                <select value={loginMethod} onChange={event => { setLoginMethod(event.target.value as "hc" | "id"); setLoginId(""); setLoginError(""); }}>
+                  <option value="hc">HC — Habilitación comercial</option>
+                  <option value="id">ID — Identificador anterior</option>
+                </select>
+              </label>
+              <small>Podés ingresar con tu HC o con tu ID anterior. Si compartís HC con otra modalidad, usá tu ID.</small>
               <label>
-                Número de habilitación
+                {loginMethod === "hc" ? "Número de habilitación comercial (HC)" : "ID del prestador"}
                 <input
-                  aria-label="Número de habilitación"
+                  aria-label={loginMethod === "hc" ? "Número de habilitación comercial (HC)" : "ID del prestador"}
                   maxLength={100}
-                  placeholder="Tu número de habilitación"
+                  placeholder={loginMethod === "hc" ? "Tu HC" : "Tu ID anterior"}
                   value={loginId}
                   onChange={(event) => { setLoginId(event.target.value); setLoginError(""); }}
                 />
