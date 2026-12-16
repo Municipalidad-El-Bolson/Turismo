@@ -1,6 +1,8 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { MeetingEditor, meetingAttendance } from "./meetings";
+import type { Meeting } from "../lib/api";
 import {
   ArrowLeft,
   AlertTriangle,
@@ -319,8 +321,8 @@ export default function Home() {
   async function login(userId: string) {
     const cleanUserId = userId.trim();
     if (!cleanUserId) {
-      setLoginError("Ingresa el ID numerico del establecimiento.");
-      setMessage("Ingresa un ID de acceso.");
+      setLoginError("Ingresá el número de habilitación del establecimiento.");
+      setMessage("Ingresá tu número de habilitación.");
       return;
     }
 
@@ -345,7 +347,7 @@ export default function Home() {
         await loadStatsData(response.user.id);
       }
     } catch {
-      setUser(null); setLoginError("No se pudo ingresar. Revisa el ID y la conexión.");
+      setUser(null); setLoginError("No se pudo ingresar. Revisá la habilitación y la conexión.");
     }
   }
 
@@ -540,15 +542,15 @@ export default function Home() {
     if (!user) return;
     try {
       const created = await api.createEstablishment(user.id, payload);
-      setLastCreatedId(created.id);
+      setLastCreatedId(created.habilitation_number ?? "");
       setEstablishments((current) => [...current, created].sort((a, b) =>
         a.establishment_name.localeCompare(b.establishment_name),
       ));
       await loadAdminData(user.id);
-      setLastCreatedId(created.id);
-      setMessage(`Establecimiento creado. Compartile este ID de acceso: ${created.id}`);
+      setLastCreatedId(created.habilitation_number ?? "");
+      setMessage(`Establecimiento creado. Habilitación de acceso: ${created.habilitation_number || "pendiente de informar"}`);
     } catch {
-      setMessage("No se pudo crear el establecimiento. Revisa que el ID no exista y que la API este activa.");
+      setMessage("No se pudo crear el establecimiento. Revisá los datos y que la API esté activa.");
     }
   }
 
@@ -706,14 +708,13 @@ export default function Home() {
                 <LogoMark className="brand-logo card-logo" />
               </div>
               <label>
-                ID numerico
+                Número de habilitación
                 <input
-                  aria-label="ID de emprendimiento"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  placeholder="Tu ID de emprendimiento"
+                  aria-label="Número de habilitación"
+                  maxLength={100}
+                  placeholder="Tu número de habilitación"
                   value={loginId}
-                  onChange={(event) => { setLoginId(event.target.value.replace(/\D/g, "")); setLoginError(""); }}
+                  onChange={(event) => { setLoginId(event.target.value); setLoginError(""); }}
                 />
               </label>
               <button className="secondary-button" type="submit">
@@ -1012,7 +1013,7 @@ function EstablishmentPanel(props: {
           </button>
         </div>
         <div id="merchant-profile-details" hidden={!profileExpanded}>
-        <span className="count-badge">ID {props.establishment.id}</span>
+        <span className="count-badge">Habilitación {props.establishment.habilitation_number || "Sin informar"}</span>
         <div className="profile-grid merchant-data-grid">
           <ProfileField label="Historial de bajas temporales" value={props.establishment.temporary_leave_history?.map(p => `${p.start} al ${p.end}`).join("; ") || "Sin bajas históricas registradas"} />
           <ProfileField label="Fin de baja temporal" value={props.establishment.temporary_leave_end} />
@@ -1267,12 +1268,22 @@ function TourismPanel(props: {
   onRefresh: () => void;
 }) {
   const [search, setSearch] = useState("");
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [meetingState, setMeetingState] = useState<"loading" | "ready" | "error">("loading");
+  const [sortBy, setSortBy] = useState("participation");
+  const [meetingsLoaded, setMeetingsLoaded] = useState(false);
+  async function refreshMeetings() {
+    setMeetingState("loading");
+    try { setMeetings(await api.meetings()); setMeetingsLoaded(true); setMeetingState("ready"); }
+    catch { setMeetingState("error"); }
+  }
+  useEffect(() => { void refreshMeetings(); }, []);
   const filteredEstablishments = useMemo(() => {
     const query = search.trim().toLowerCase();
     if (!query) return props.establishments;
     return props.establishments.filter((item) =>
       [
-        item.id,
+        item.habilitation_number,
         item.accommodation_name,
         item.establishment_name,
         item.address,
@@ -1293,8 +1304,8 @@ function TourismPanel(props: {
       <div className="dashboard-hero tourism-hero">
         <div>
           <p className="eyebrow">Equipo Turismo</p>
-          <h2>Ranking de respuestas</h2>
-          <p>Días respondidos sobre días activos desde el alta hasta hoy, excluyendo bajas. Ordenados por porcentaje de cumplimiento.</p>
+          <h2>Participación en cargas y reuniones</h2>
+          <p>Compará la participación en cargas de ocupación y la asistencia a reuniones. Cada barra muestra su cantidad, total y porcentaje.</p>
         </div>
         <div className="dashboard-hero-mark">
           <LogoMark className="dashboard-logo" src="/el-bolson-logo-transparent.png" />
@@ -1319,14 +1330,15 @@ function TourismPanel(props: {
         </div>
       </div>
 
+      {meetingsLoaded && <MeetingEditor meetings={meetings} establishments={props.establishments} onSaved={saved => setMeetings(current => [...current.filter(meeting => meeting.id !== saved.id), saved])} />}
       <section className="panel tourism-ranking-panel">
         <div className="panel-header">
           <div className="panel-title">
             <ClipboardList size={21} />
             <h2>Alojamientos por participacion</h2>
-            <p>Porcentaje acumulado desde el 01/11/2026, descontando bajas temporales.</p>
+            <p>Cargas: participación acumulada desde el 01/11/2026, descontando bajas. Reuniones: asistencias sobre todas las reuniones registradas, sin descontar bajas.</p>
           </div>
-          <button className="secondary-button inline-button" type="button" onClick={props.onRefresh}>
+          <button className="secondary-button inline-button" type="button" onClick={() => { props.onRefresh(); void refreshMeetings(); }}>
             Actualizar
           </button>
         </div>
@@ -1334,15 +1346,23 @@ function TourismPanel(props: {
           <Search size={18} />
           <input
             aria-label="Buscar alojamiento"
-            placeholder="Buscar alojamiento, ID, direccion o categoria"
+            placeholder="Buscar alojamiento, habilitación, direccion o categoria"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
+        <label>Ordenar alojamientos
+          <select value={sortBy} onChange={event => setSortBy(event.target.value)}>
+            <option value="participation">Mayor participación en cargas</option>
+            <option value="attendance" disabled={meetingState !== "ready"}>Mayor asistencia a reuniones</option>
+          </select>
+        </label>
+        {meetingState === "error" && <p role="alert">No se pudieron cargar las reuniones. Usá Actualizar para reintentar; no se muestran como cero.</p>}
         <div className="tourism-ranking-list">
-          {filteredEstablishments.map((item, index) => {
+          {[...filteredEstablishments].sort((a, b) => (sortBy === "attendance" && meetingState === "ready" ? meetingAttendance(meetings, b.id).count - meetingAttendance(meetings, a.id).count : (b.participation_percent ?? -1) - (a.participation_percent ?? -1)) || a.establishment_name.localeCompare(b.establishment_name)).map((item, index) => {
             const responseCount = item.responded_days ?? 0;
             const width = item.participation_percent ?? 0;
+            const attendance = meetingAttendance(meetings, item.id);
             return (
               <article className="tourism-ranking-item" key={item.id}>
                 <div className="ranking-position">{index + 1}</div>
@@ -1351,11 +1371,14 @@ function TourismPanel(props: {
                     <strong>{item.accommodation_name ?? item.establishment_name}</strong>
                     <span>{item.participation_percent == null ? "Sin días evaluables" : item.participation_percent.toFixed(1) + "%"} · {responseCount}/{item.active_days ?? "—"} días</span>
                   </div>
+                  <small>Cargas: {responseCount} días respondidos de {item.active_days ?? "—"} días activos; se descuentan las bajas.</small>
                   <div className="ranking-progress">
                     <span style={{ width: `${width}%` }} />
                   </div>
+                  <p className="meeting-bar-label">Reuniones: {meetingState !== "ready" ? (meetingState === "loading" ? "Cargando…" : "Datos no disponibles") : attendance.total ? `${attendance.count} de ${attendance.total} reuniones (${attendance.percent.toFixed(2)}%)` : "Sin reuniones registradas"}</p>
+                  {meetingState === "ready" && <div className="ranking-progress meeting-progress" role="progressbar" aria-label="Asistencia a reuniones" aria-valuemin={0} aria-valuemax={100} aria-valuenow={attendance.percent}><span style={{ width: `${attendance.percent}%` }} /></div>}
                   <div className="ranking-meta">
-                    <small>ID {item.id}</small>
+                    <small>Habilitación {item.habilitation_number || "Sin informar"}</small>
                     <small>{item.accommodation_type ?? "Sin categoria"}</small>
                     <small>{item.last_response ? `Ultima carga ${item.last_response}` : "Sin cargas"}</small>
                     <small>{formatOptionalNumber(item.places)} plazas / {formatOptionalNumber(item.units)} unidades</small>
@@ -1411,6 +1434,7 @@ function AdminPanel(props: {
   onCloseProfile: () => void;
 }) {
   const canManage = props.accessRole === "admin";
+  const [newHabilitation, setNewHabilitation] = useState("");
   const [newParcelNumber, setNewParcelNumber] = useState("");
   const [newAccommodationName, setNewAccommodationName] = useState("");
   const [newAddress, setNewAddress] = useState("");
@@ -1419,6 +1443,7 @@ function AdminPanel(props: {
   const [newPlaces, setNewPlaces] = useState("");
   const [newAccommodationType, setNewAccommodationType] = useState(accommodationTypes[0]);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [editHabilitation, setEditHabilitation] = useState("");
   const [editParcelNumber, setEditParcelNumber] = useState("");
   const [editAccommodationName, setEditAccommodationName] = useState("");
   const [editAddress, setEditAddress] = useState("");
@@ -1454,7 +1479,7 @@ function AdminPanel(props: {
     if (!query) return props.establishments;
     return props.establishments.filter((item) =>
       [
-        item.id,
+        item.habilitation_number,
         item.parcel_number,
         item.accommodation_name,
         item.establishment_name,
@@ -1481,7 +1506,7 @@ function AdminPanel(props: {
       (complianceStatusFilter === "all"
         || (complianceStatusFilter === "complete" && item.completed)
         || (complianceStatusFilter === "missing" && !item.completed))
-      && (!query || [item.establishment_id, item.establishment_name, item.whatsapp]
+      && (!query || [props.establishments.find((est) => est.id === item.establishment_id)?.habilitation_number, item.establishment_name, item.whatsapp]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query))),
     );
@@ -1567,6 +1592,7 @@ function AdminPanel(props: {
   function submitEstablishment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     props.onCreateEstablishment({
+      habilitation_number: newHabilitation.trim(),
       parcel_number: newParcelNumber.trim(),
       accommodation_name: newAccommodationName.trim(),
       address: newAddress.trim(),
@@ -1575,6 +1601,7 @@ function AdminPanel(props: {
       places: parseOptionalNumber(newPlaces),
       accommodation_type: newAccommodationType,
     });
+    setNewHabilitation("");
     setNewParcelNumber("");
     setNewAccommodationName("");
     setNewAddress("");
@@ -1585,6 +1612,7 @@ function AdminPanel(props: {
   }
 
   function startEditingProfile(establishment: EstablishmentSummary) {
+    setEditHabilitation(establishment.habilitation_number ?? "");
     setEditParcelNumber(establishment.parcel_number ?? "");
     setEditAccommodationName(establishment.accommodation_name ?? establishment.establishment_name);
     setEditAddress(establishment.address ?? "");
@@ -1604,6 +1632,7 @@ function AdminPanel(props: {
 
   function saveProfileEdit(establishment: EstablishmentSummary) {
     props.onUpdateEstablishment(establishment.id, {
+      habilitation_number: editHabilitation.trim(),
       parcel_number: editParcelNumber.trim(),
       accommodation_name: editAccommodationName.trim(),
       address: editAddress.trim(),
@@ -1789,7 +1818,7 @@ function AdminPanel(props: {
               <h2 id="profile-modal-title">{props.selectedProfile.accommodation_name ?? props.selectedProfile.establishment_name}</h2>
             </div>
             <div className="profile-id-actions">
-              <strong className="profile-id">{props.selectedProfile.id}</strong>
+              <strong className="profile-id">{props.selectedProfile.habilitation_number || "Sin habilitación informada"}</strong>
               <button
                 className="secondary-button inline-button"
                 type="button"
@@ -1803,6 +1832,7 @@ function AdminPanel(props: {
           </div>
           {editingProfile ? (
             <div className="edit-grid">
+              <label>Número de habilitación<input maxLength={100} value={editHabilitation} onChange={(event) => setEditHabilitation(event.target.value)} /></label>
               <label>Nro. de parcela<input value={editParcelNumber} onChange={(event) => setEditParcelNumber(event.target.value)} /></label>
               <label>Nombre de alojamiento<input value={editAccommodationName} onChange={(event) => setEditAccommodationName(event.target.value)} /></label>
               <label>Direccion<input value={editAddress} onChange={(event) => setEditAddress(event.target.value)} /></label>
@@ -2091,22 +2121,22 @@ function AdminPanel(props: {
               <div className="dashboard-metric-card">
                 <span>Establecimientos</span>
                 <strong>{props.establishments.length}</strong>
-                <small>{missingPhones} sin telefono</small>
+                <small>Total de alojamientos del listado, no solo los que respondieron. {missingPhones} no tienen teléfono ni WhatsApp registrado. Este total no depende del período estadístico.</small>
               </div>
               <div className="dashboard-metric-card green-card">
                 <span>Cumplimiento</span>
                 <strong>{statsResponseRate}%</strong>
-                <small>{statsResponseCount}/{statsExpectedResponses} respuestas</small>
+                <small>{statsResponseCount} cargas recibidas de {statsExpectedResponses} esperadas en el período seleccionado, según los períodos activos y las bajas registradas. Porcentaje = recibidas ÷ esperadas × 100, redondeado. No es el porcentaje de alojamientos que respondieron.</small>
               </div>
               <div className="dashboard-metric-card amber-card">
                 <span>Pendientes</span>
                 <strong>{statsPendingResponses}</strong>
-                <small>para el periodo elegido</small>
+                <small>Cargas que faltan para completar el período seleccionado: {statsExpectedResponses} esperadas menos {statsResponseCount} recibidas (mínimo 0). Un alojamiento puede tener varias pendientes; no son alojamientos distintos.</small>
               </div>
               <div className="dashboard-metric-card blue-card">
                 <span>Capacidad habilitada</span>
-                <strong>{totalPlaces}</strong>
-                <small>{totalUnits} unidades</small>
+                <strong>{totalPlaces} plazas</strong>
+                <small>{totalPlaces} plazas y {totalUnits} unidades de alojamiento registradas en todo el listado. Es capacidad, no ocupación: no indica turistas alojados ni disponibilidad actual y no se multiplica por los días del período.</small>
               </div>
             </>
           ) : (
@@ -2251,7 +2281,7 @@ function AdminPanel(props: {
             <Search size={18} />
             <input
               aria-label="Buscar en cumplimiento"
-              placeholder="Buscar alojamiento o ID"
+              placeholder="Buscar alojamiento o habilitación"
               value={complianceSearch}
               onChange={(event) => setComplianceSearch(event.target.value)}
             />
@@ -2358,6 +2388,7 @@ function AdminPanel(props: {
           </div>
         </div>
         <form className="establishment-form" onSubmit={submitEstablishment}>
+          <label>Número de habilitación<input maxLength={100} required value={newHabilitation} onChange={(event) => setNewHabilitation(event.target.value)} /></label>
           <label>
             Nro. de parcela
             <input
@@ -2426,10 +2457,10 @@ function AdminPanel(props: {
         {props.lastCreatedId ? (
           <div className="generated-id">
             <div>
-              <span>Ultimo ID generado</span>
+              <span>Habilitación del último establecimiento creado</span>
               <strong>{props.lastCreatedId}</strong>
             </div>
-            <button className="icon-button" type="button" onClick={copyLastId} title="Copiar ID">
+            <button className="icon-button" type="button" onClick={copyLastId} title="Copiar habilitación">
               <Copy size={18} />
             </button>
           </div>
@@ -2439,7 +2470,7 @@ function AdminPanel(props: {
             <Search size={18} />
             <input
               aria-label="Buscar establecimientos"
-              placeholder="Buscar por nombre, ID, parcela, direccion o telefono"
+              placeholder="Buscar por nombre, habilitación, parcela, direccion o telefono"
               value={establishmentSearch}
               onChange={(event) => setEstablishmentSearch(event.target.value)}
             />
@@ -2447,7 +2478,7 @@ function AdminPanel(props: {
         </div>
         <div className="table establishment-table data-list">
           <div className="table-row table-head sticky-head">
-            <span>ID</span>
+            <span>Habilitación</span>
             <span>Parcela</span>
             <span>Alojamiento</span>
             <span>Direccion</span>
@@ -2458,7 +2489,7 @@ function AdminPanel(props: {
           </div>
           {filteredEstablishments.map((item) => (
             <button className="table-row clickable-row" key={item.id} onClick={() => props.onOpenEstablishment(item)}>
-              <span>{item.id}</span>
+              <span>{item.habilitation_number || "Sin informar"}</span>
               <span>{item.parcel_number ?? "-"}</span>
               <strong>{item.accommodation_name ?? item.establishment_name}</strong>
               <span>{item.address ?? "-"}</span>
@@ -2597,7 +2628,7 @@ function downloadBarChart(
   subtitle: string,
   rows: TypeStatsRow[],
   value: (row: TypeStatsRow) => number,
-  valueLabel: (value: number) => string,
+  valueLabel: (value: number, row: TypeStatsRow) => string,
 ) {
   const height = Math.max(340, 130 + rows.length * 44);
   const prepared = prepareCanvas(980, height);
@@ -2613,7 +2644,7 @@ function drawBarChartOnCanvas(
   subtitle: string,
   rows: TypeStatsRow[],
   value: (row: TypeStatsRow) => number,
-  valueLabel: (value: number) => string,
+  valueLabel: (value: number, row: TypeStatsRow) => string,
   x: number,
   y: number,
   width: number,
@@ -2629,7 +2660,7 @@ function drawBarChartOnCanvas(
   const values = rows.map(value);
   const max = Math.max(...values, 1);
   const labelWidth = 260;
-  const valueWidth = 90;
+  const valueWidth = 190;
   const barX = x + labelWidth;
   const barWidth = width - labelWidth - valueWidth - 30;
   const rowGap = Math.max(30, Math.min(44, (height - 88) / Math.max(rows.length, 1)));
@@ -2646,13 +2677,13 @@ function drawBarChartOnCanvas(
     context.fillStyle = "#23323f";
     context.font = "700 14px Arial";
     context.textAlign = "right";
-    context.fillText(valueLabel(current), x + width, rowY);
+    context.fillText(valueLabel(current, row), x + width, rowY);
     context.textAlign = "left";
   });
 }
 
 function downloadTotalsChart(metrics: Array<{ label: string; value: string; detail?: string }>) {
-  const prepared = prepareCanvas(1080, 280);
+  const prepared = prepareCanvas(1080, 900);
   if (!prepared) return;
   const { canvas, context } = prepared;
   drawTotalsOnCanvas(context, metrics, 40, 36, 1000);
@@ -2673,25 +2704,29 @@ function drawTotalsOnCanvas(
   context.font = "700 16px Arial";
   context.fillText("Sobre establecimientos respondientes", x, y + 44);
 
-  const itemWidth = (width - 40) / metrics.length;
   metrics.forEach((metric, index) => {
-    const itemX = x + index * itemWidth;
-    context.strokeStyle = "#cfdbea";
+    const top = y + 70 + index * 155;
     context.fillStyle = "#eef5ff";
-    context.lineWidth = 1;
-    context.fillRect(itemX, y + 80, itemWidth - 20, 112);
-    context.strokeRect(itemX, y + 80, itemWidth - 20, 112);
+    context.fillRect(x, top, width, 145);
     context.fillStyle = "#68736b";
-    context.font = "700 13px Arial";
-    drawText(context, metric.label, itemX + 14, y + 106, itemWidth - 48);
+    context.font = "700 16px Arial";
+    context.fillText(metric.label, x + 14, top + 25);
     context.fillStyle = "#2457a6";
     context.font = "700 28px Arial";
-    drawText(context, metric.value, itemX + 14, y + 140, itemWidth - 48);
-    if (metric.detail) {
-      context.fillStyle = "#68736b";
-      context.font = "700 13px Arial";
-      drawText(context, metric.detail, itemX + 14, y + 172, itemWidth - 48);
+    context.fillText(metric.value, x + 14, top + 59);
+    context.fillStyle = "#68736b";
+    context.font = "14px Arial";
+    let line = "";
+    let lineY = top + 84;
+    for (const word of (metric.detail ?? "").split(" ")) {
+      const next = line ? line + " " + word : word;
+      if (context.measureText(next).width > width - 28 && line) {
+        context.fillText(line, x + 14, lineY);
+        lineY += 19;
+        line = word;
+      } else { line = next; }
     }
+    if (line) context.fillText(line, x + 14, lineY);
   });
 }
 
@@ -2701,29 +2736,29 @@ function downloadAllCharts(rows: TypeStatsRow[], metrics: Array<{ label: string;
       title: "Tasa de respuestas",
       subtitle: "En porcentajes",
       value: (row: TypeStatsRow) => row.response_rate_percent,
-      valueLabel: (value: number) => formatPercent(value),
+      valueLabel: (value: number, row: TypeStatsRow) => `${row.response_count} (${formatPercent(value)})`,
     },
     {
       title: "Cantidad de respuestas",
       subtitle: "En cantidades",
       value: (row: TypeStatsRow) => row.response_count,
-      valueLabel: (value: number) => String(Math.round(value)),
+      valueLabel: (value: number) => `${Math.round(value)} (${formatPercent(percentFrom(value, totalResponses))})`,
     },
     {
       title: "Porcentaje de ocupacion",
       subtitle: "Plazas ocupadas sobre plazas habilitadas",
       value: (row: TypeStatsRow) => row.occupancy_rate_percent,
-      valueLabel: (value: number) => formatPercent(value),
+      valueLabel: (value: number, row: TypeStatsRow) => `${row.occupied_places} (${formatPercent(value)})`,
     },
     {
       title: "Porcentaje de unidades ocupadas",
       subtitle: "Unidades ocupadas sobre unidades habilitadas",
       value: (row: TypeStatsRow) => row.unit_occupancy_percent,
-      valueLabel: (value: number) => formatPercent(value),
+      valueLabel: (value: number, row: TypeStatsRow) => `${row.occupied_units} (${formatPercent(value)})`,
     },
   ];
   const barChartHeights = barCharts.map(() => Math.max(260, 105 + rows.length * 34));
-  const totalHeight = 120 + 420 + barChartHeights.reduce((sum, height) => sum + height + 28, 0) + 240;
+  const totalHeight = 120 + 420 + barChartHeights.reduce((sum, height) => sum + height + 28, 0) + 900;
   const prepared = prepareCanvas(1200, totalHeight);
   if (!prepared) return;
   const { canvas, context } = prepared;
@@ -2840,18 +2875,18 @@ function StatsCharts(props: { rows: TypeStatsRow[] }) {
   const totalOccupiedUnits = rows.reduce((sum, row) => sum + row.occupied_units, 0);
   const totalRespondentUnits = rows.reduce((sum, row) => sum + row.respondent_available_units, 0);
   const totalMetrics = [
-    { label: "Respondientes", value: `${totalParticipantEstablishments}/${totalEstablishments}` },
-    { label: "Tasa de respuestas", value: formatPercent(percentFrom(totalResponses, totalExpectedResponses)) },
-    { label: "Respuestas", value: String(totalResponses) },
+    { label: "Alojamientos que respondieron", value: `${totalParticipantEstablishments}/${totalEstablishments}`, detail: `${totalParticipantEstablishments} alojamientos enviaron al menos una carga, de ${totalEstablishments} alojamientos activos en el período. Cada alojamiento se cuenta una sola vez.` },
+    { label: "Cumplimiento de cargas", value: formatPercent(percentFrom(totalResponses, totalExpectedResponses)), detail: `${totalResponses} cargas recibidas de ${totalExpectedResponses} esperadas según los períodos activos de cada alojamiento, descontando las bajas registradas. Porcentaje = recibidas ÷ esperadas × 100.` },
+    { label: "Cargas recibidas", value: String(totalResponses), detail: "Registros de ocupación enviados en el período seleccionado. Un alojamiento puede aportar varias cargas; no es la cantidad de alojamientos ni de turistas." },
     {
       label: "Tasa ocupacion plazas",
       value: formatPercent(percentFrom(totalOccupiedPlaces, totalRespondentPlaces)),
-      detail: `${totalOccupiedPlaces}/${totalRespondentPlaces}`,
+      detail: `${totalOccupiedPlaces} plazas ocupadas sumadas en las cargas, sobre ${totalRespondentPlaces} plazas de capacidad acumulada de quienes respondieron (capacidad × períodos activos). No son personas únicas. Porcentaje = ocupadas ÷ capacidad acumulada × 100.`,
     },
     {
       label: "Tasa ocupacion unidades",
       value: formatPercent(percentFrom(totalOccupiedUnits, totalRespondentUnits)),
-      detail: `${totalOccupiedUnits}/${totalRespondentUnits}`,
+      detail: `${totalOccupiedUnits} unidades ocupadas sumadas en las cargas, sobre ${totalRespondentUnits} unidades de capacidad acumulada de quienes respondieron (capacidad × períodos activos). No son unidades distintas. Porcentaje = ocupadas ÷ capacidad acumulada × 100.`,
     },
   ];
   const activePieRow = pieRows[activePieIndex] ?? pieRows[0];
@@ -2931,34 +2966,34 @@ function StatsCharts(props: { rows: TypeStatsRow[] }) {
         subtitle="En porcentajes"
         rows={rows}
         value={(row) => row.response_rate_percent}
-        valueLabel={(value) => formatPercent(value)}
+        valueLabel={(value, row) => `${row.response_count} (${formatPercent(value)})`}
       />
       <BarChart
         title="Cantidad de respuestas"
         subtitle="En cantidades"
         rows={rows}
         value={(row) => row.response_count}
-        valueLabel={(value) => String(Math.round(value))}
+        valueLabel={(value) => `${Math.round(value)} (${formatPercent(percentFrom(value, totalResponses))})`}
       />
       <BarChart
         title="Porcentaje de ocupacion"
         subtitle="Plazas ocupadas sobre plazas habilitadas"
         rows={rows}
         value={(row) => row.occupancy_rate_percent}
-        valueLabel={(value) => formatPercent(value)}
+        valueLabel={(value, row) => `${row.occupied_places} (${formatPercent(value)})`}
       />
       <BarChart
         title="Porcentaje de unidades ocupadas"
         subtitle="Unidades ocupadas sobre unidades habilitadas"
         rows={rows}
         value={(row) => row.unit_occupancy_percent}
-        valueLabel={(value) => formatPercent(value)}
+        valueLabel={(value, row) => `${row.occupied_units} (${formatPercent(value)})`}
       />
       <div className="chart-card totals-card">
         <div className="chart-heading">
           <h3>Total general</h3>
           <div className="chart-heading-actions">
-            <span>Sobre establecimientos respondientes</span>
+            <span>Período seleccionado · ver la base de cálculo de cada indicador</span>
             <DownloadChartButton onDownload={() => downloadTotalsChart(totalMetrics)} />
           </div>
         </div>
@@ -2985,7 +3020,7 @@ function BarChart(props: {
   subtitle: string;
   rows: TypeStatsRow[];
   value: (row: TypeStatsRow) => number;
-  valueLabel: (value: number) => string;
+  valueLabel: (value: number, row: TypeStatsRow) => string;
 }) {
   const sortedRows = useMemo(
     () => [...props.rows].sort((a, b) => props.value(b) - props.value(a)),
@@ -3018,7 +3053,7 @@ function BarChart(props: {
                   }}
                 />
               </div>
-              <strong>{props.valueLabel(value)}</strong>
+              <strong>{props.valueLabel(value, row)}</strong>
             </div>
           );
         })}

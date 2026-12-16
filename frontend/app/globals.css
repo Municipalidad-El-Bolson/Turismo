@@ -1952,7 +1952,7 @@ button.table-row {
 
 .bar-row {
   display: grid;
-  grid-template-columns: 132px minmax(110px, 1fr) 62px;
+  grid-template-columns: 132px minmax(60px, 1fr) max-content;
   align-items: center;
   gap: 10px;
   min-height: 32px;
@@ -2343,3 +2343,14 @@ button.table-row {
   .merchant-profile-panel + .workspace-grid { grid-template-columns: minmax(0, 1fr); }
   .merchant-history-panel .table-row { grid-template-columns: 1.1fr 0.7fr 0.6fr 0.6fr 78px; }
 }
+
+/* Manual meeting attendance */
+.ranking-progress.meeting-progress > span { background: #2563eb; }
+.meeting-bar-label { color: #2457a6; font-weight: 700; margin: 12px 0 6px; }
+.meeting-form fieldset { border: 0; padding: 0; display: grid; gap: 12px; }
+.meeting-form label { display: grid; gap: 6px; }
+.meeting-attendees { max-height: 320px; overflow-y: auto; display: grid; gap: 8px; }
+.meeting-attendees label { display: flex; align-items: center; gap: 8px; }
+.meeting-attendees input[type="checkbox"] { width: auto; min-width: 18px; }
+.meeting-history { padding: 14px 0; border-bottom: 1px solid #dbe4df; }
+.meetings-panel > p, .dashboard-metric-card small, .total-metric small { line-height: 1.5; }

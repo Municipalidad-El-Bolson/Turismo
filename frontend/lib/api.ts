@@ -131,6 +131,7 @@ export type EstablishmentSummary = {
 };
 
 export type EstablishmentPayload = {
+  habilitation_number?: string;
   parcel_number: string;
   accommodation_name: string;
   address: string;
@@ -215,12 +216,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+export type Meeting = { id: string; title: string; date: string; attendee_ids: string[]; revision: number };
+export type MeetingPayload = Omit<Meeting, "id">;
+
 export const api = {
+  meetings: () => request<Meeting[]>("/tourism/meetings"),
+  saveMeeting: (payload: MeetingPayload, id?: string) => request<Meeting>(id ? `/tourism/meetings/${encodeURIComponent(id)}` : "/tourism/meetings", { method: id ? "PUT" : "POST", body: JSON.stringify(payload) }),
   setToken: (token: string | null) => { accessToken = token; },
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }).finally(() => { accessToken = null; }),
   login: (userId: string) => request<{ user: User; access_token: string }>("/auth/login", {
     method: "POST",
-    body: JSON.stringify({ user_id: userId }),
+    body: JSON.stringify({ habilitation_number: userId }),
   }),
   adminLogin: (username: string, password: string) => request<{ user: User; access_token: string }>("/auth/login", {
     method: "POST",

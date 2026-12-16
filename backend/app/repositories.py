@@ -470,6 +470,7 @@ async def create_establishment(payload: EstablishmentCreate) -> dict:
             "display_name": payload.accommodation_name,
             "establishment_name": payload.accommodation_name,
             "accommodation_name": payload.accommodation_name,
+            "habilitation_number": payload.habilitation_number.strip(),
             "parcel_number": payload.parcel_number,
             "address": payload.address,
             "phone": payload.phone,
@@ -510,6 +511,8 @@ async def update_establishment(establishment_id: str, payload: EstablishmentUpda
         "temporary_leave_start": date_to_datetime(payload.temporary_leave_start),
         "temporary_leave_end": date_to_datetime(payload.temporary_leave_end),
     }
+    if payload.habilitation_number is not None:
+        update["habilitation_number"] = payload.habilitation_number.strip()
     # Append-only history: empty lists and old clients cannot erase prior periods.
     periods = [{"start": date_to_datetime(p.start), "end": date_to_datetime(p.end)} for p in payload.temporary_leave_history]
     previous = await find_user(establishment_id)

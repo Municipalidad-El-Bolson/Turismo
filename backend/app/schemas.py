@@ -52,7 +52,7 @@ class User(BaseModel):
 
 
 class LoginRequest(BaseModel):
-    user_id: str | None = None
+    habilitation_number: str | None = Field(default=None, max_length=100)
     username: str | None = None
     password: str | None = Field(default=None, max_length=256)
 
@@ -63,6 +63,7 @@ class LoginResponse(BaseModel):
 
 
 class EstablishmentCreate(BaseModel):
+    habilitation_number: str = Field(min_length=1, max_length=100)
     parcel_number: str = Field(min_length=1)
     accommodation_name: str = Field(min_length=2)
     address: str = Field(min_length=3)
@@ -83,6 +84,7 @@ class EstablishmentCreate(BaseModel):
         return self
 
 class EstablishmentUpdate(BaseModel):
+    habilitation_number: str | None = Field(default=None, max_length=100)
     parcel_number: str = Field(min_length=1)
     accommodation_name: str = Field(min_length=2)
     address: str = Field(min_length=3)

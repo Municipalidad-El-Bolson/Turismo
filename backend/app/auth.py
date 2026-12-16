@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import hashlib
 import hmac
 import secrets
+import re
 from fastapi import HTTPException
 from starlette.concurrency import run_in_threadpool
 from .database import get_database
@@ -43,12 +44,16 @@ async def authenticate(identifier, password, establishment=False):
         await db.login_attempts.update_one({"_id": key}, {"$set": {"count": 1, "expires_at": now + timedelta(minutes=15)}})
     elif attempt["count"] > 10:
         raise HTTPException(429, "Demasiados intentos. Espera 15 minutos.")
-    user = await db.users.find_one({"_id" if establishment else "username": identifier})
-    # Temporary business decision: the existing numeric ID is the merchant credential.
-    # Agency roles must NEVER authenticate through this path.
     if establishment:
-        valid = identifier.isascii() and identifier.isdigit()
+        identifier = identifier.strip()
+        matches = await db.users.find({
+            "role": "establishment",
+            "habilitation_number": {"$regex": r"^\s*" + re.escape(identifier) + r"\s*$"},
+        }).limit(2).to_list(length=2) if identifier else []
+        user = matches[0] if len(matches) == 1 else None
+        valid = bool(identifier) and len(identifier) <= 100
     else:
+        user = await db.users.find_one({"username": identifier})
         stored = user.get("password_hash", "") if user else ""
         valid = await run_in_threadpool(verify_password, password or "", stored or "pbkdf2_sha256$600000$invalid$invalid")
     if not user or not valid or bool(user.get("role") == "establishment") != establishment:

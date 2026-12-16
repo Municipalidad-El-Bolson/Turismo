@@ -21,3 +21,19 @@ test('compact editor contains original values and save/cancel controls', () => {
   const html = renderToStaticMarkup(React.createElement(context.exports.EntryEditDialog, { entry: { week_start: '2026-12-11', occupied_places: 7, occupied_units: 3, notes: 'Nota original' }, onSave: async () => true, onClose() {} }));
   for (const text of ['<dialog', 'entry-edit-title', 'value="7"', 'value="3"', 'Nota original', 'Cancelar', 'Guardar cambios']) assert.ok(html.includes(text), text);
 });
+
+test('bar labels always render count and percentage together', () => {
+  const chartSource = source.slice(source.indexOf('function BarChart('), source.indexOf('function buildPieGradient('));
+  const chartCode = ts.transpileModule(chartSource + 'exports.BarChart=BarChart;', { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS } }).outputText;
+  const scope = { exports: {}, React, ...React, chartColors: ['blue'], DownloadChartButton: () => null };
+  vm.runInNewContext(chartCode, scope);
+  for (const count of [178, 0]) {
+    const html = renderToStaticMarkup(React.createElement(scope.exports.BarChart, {
+      title: 'Respuestas', subtitle: 'Cantidad y porcentaje',
+      rows: [{ accommodation_type: 'CAT/DAT', response_count: count }],
+      value: row => row.response_count,
+      valueLabel: (value, row) => `${row.response_count} (${value ? '47.21' : '0.00'}%)`,
+    }));
+    assert.ok(html.includes(`<strong>${count} (${count ? '47.21' : '0.00'}%)</strong>`));
+  }
+});

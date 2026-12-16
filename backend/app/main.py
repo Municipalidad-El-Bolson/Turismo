@@ -59,6 +59,8 @@ from .schemas import (
 )
 from .whatsapp import send_template_message, whatsapp_configured
 
+from .meetings import MeetingInput, save_meeting, serialize_meeting
+
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Turismo API", version="0.1.0")
@@ -109,6 +111,22 @@ def require_establishment_list_access(user: User = Depends(get_current_user)) ->
     if user.role not in {UserRole.ADMIN, UserRole.TOURISM}:
         raise HTTPException(status_code=403, detail="Establishment list access required")
     return user
+
+
+@app.get("/tourism/meetings")
+async def get_meetings(user: User = Depends(require_establishment_list_access)):
+    rows = await get_database().meetings.find({}).sort([("date", -1), ("_id", 1)]).to_list(length=None)
+    return [serialize_meeting(row) for row in rows]
+
+
+@app.post("/tourism/meetings", status_code=201)
+async def add_meeting(payload: MeetingInput, user: User = Depends(require_establishment_list_access)):
+    return await save_meeting(get_database(), payload, user.id)
+
+
+@app.put("/tourism/meetings/{meeting_id}")
+async def edit_meeting(meeting_id: str, payload: MeetingInput, user: User = Depends(require_establishment_list_access)):
+    return await save_meeting(get_database(), payload, user.id, meeting_id)
 
 
 def establishment_summary(user: dict) -> EstablishmentSummary:
@@ -264,10 +282,10 @@ async def receive_whatsapp_webhook(request: Request, background_tasks: Backgroun
 
 @app.post("/auth/login", response_model=LoginResponse)
 async def login(payload: LoginRequest) -> LoginResponse:
-    identifier = (payload.user_id or payload.username or "").strip()
-    if not identifier or (not payload.user_id and not payload.password):
+    identifier = (payload.habilitation_number or payload.username or "").strip()
+    if not identifier or (payload.habilitation_number is None and not payload.password):
         raise HTTPException(401, "Completa las credenciales")
-    user, token = await authenticate(identifier, payload.password, establishment=bool(payload.user_id))
+    user, token = await authenticate(identifier, payload.password, establishment=payload.habilitation_number is not None)
     return LoginResponse(user=User(**serialize_user(user)), access_token=token)
 
 
@@ -291,7 +309,7 @@ async def add_establishment(
     try:
         user = await create_establishment(payload)
     except DuplicateKeyError as exc:
-        raise HTTPException(status_code=409, detail="Establishment ID already exists") from exc
+        raise HTTPException(status_code=409, detail="No se pudo crear el establecimiento por un conflicto de datos") from exc
 
     return establishment_summary(user)
 
