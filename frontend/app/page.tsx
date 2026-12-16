@@ -1021,7 +1021,7 @@ function EstablishmentPanel(props: {
           </button>
         </div>
         <div id="merchant-profile-details" hidden={!profileExpanded}>
-        <span className="count-badge">Habilitación {props.establishment.habilitation_number || "Sin informar"}</span>
+        <span className="count-badge">ID: {props.establishment.id} · HC: {props.establishment.habilitation_number || "Sin informar"}</span>
         <div className="profile-grid merchant-data-grid">
           <ProfileField label="Historial de bajas temporales" value={props.establishment.temporary_leave_history?.map(p => `${p.start} al ${p.end}`).join("; ") || "Sin bajas históricas registradas"} />
           <ProfileField label="Fin de baja temporal" value={props.establishment.temporary_leave_end} />
@@ -1291,6 +1291,7 @@ function TourismPanel(props: {
     if (!query) return props.establishments;
     return props.establishments.filter((item) =>
       [
+        item.id,
         item.habilitation_number,
         item.accommodation_name,
         item.establishment_name,
@@ -1354,7 +1355,7 @@ function TourismPanel(props: {
           <Search size={18} />
           <input
             aria-label="Buscar alojamiento"
-            placeholder="Buscar alojamiento, habilitación, direccion o categoria"
+            placeholder="Buscar alojamiento, ID, HC, direccion o categoria"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
           />
@@ -1386,7 +1387,7 @@ function TourismPanel(props: {
                   <p className="meeting-bar-label">Reuniones: {meetingState !== "ready" ? (meetingState === "loading" ? "Cargando…" : "Datos no disponibles") : attendance.total ? `${attendance.count} de ${attendance.total} reuniones (${attendance.percent.toFixed(2)}%)` : "Sin reuniones registradas"}</p>
                   {meetingState === "ready" && <div className="ranking-progress meeting-progress" role="progressbar" aria-label="Asistencia a reuniones" aria-valuemin={0} aria-valuemax={100} aria-valuenow={attendance.percent}><span style={{ width: `${attendance.percent}%` }} /></div>}
                   <div className="ranking-meta">
-                    <small>Habilitación {item.habilitation_number || "Sin informar"}</small>
+                    <small>ID: {item.id} · HC: {item.habilitation_number || "Sin informar"}</small>
                     <small>{item.accommodation_type ?? "Sin categoria"}</small>
                     <small>{item.last_response ? `Ultima carga ${item.last_response}` : "Sin cargas"}</small>
                     <small>{formatOptionalNumber(item.places)} plazas / {formatOptionalNumber(item.units)} unidades</small>
@@ -1487,6 +1488,7 @@ function AdminPanel(props: {
     if (!query) return props.establishments;
     return props.establishments.filter((item) =>
       [
+        item.id,
         item.habilitation_number,
         item.parcel_number,
         item.accommodation_name,
@@ -1514,7 +1516,7 @@ function AdminPanel(props: {
       (complianceStatusFilter === "all"
         || (complianceStatusFilter === "complete" && item.completed)
         || (complianceStatusFilter === "missing" && !item.completed))
-      && (!query || [props.establishments.find((est) => est.id === item.establishment_id)?.habilitation_number, item.establishment_name, item.whatsapp]
+      && (!query || [item.establishment_id, props.establishments.find((est) => est.id === item.establishment_id)?.habilitation_number, item.establishment_name, item.whatsapp]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query))),
     );
@@ -1826,7 +1828,7 @@ function AdminPanel(props: {
               <h2 id="profile-modal-title">{props.selectedProfile.accommodation_name ?? props.selectedProfile.establishment_name}</h2>
             </div>
             <div className="profile-id-actions">
-              <strong className="profile-id">{props.selectedProfile.habilitation_number || "Sin habilitación informada"}</strong>
+              <strong className="profile-id">ID: {props.selectedProfile.id} · HC: {props.selectedProfile.habilitation_number || "Sin informar"}</strong>
               <button
                 className="secondary-button inline-button"
                 type="button"
@@ -2289,7 +2291,7 @@ function AdminPanel(props: {
             <Search size={18} />
             <input
               aria-label="Buscar en cumplimiento"
-              placeholder="Buscar alojamiento o habilitación"
+              placeholder="Buscar alojamiento, ID o HC"
               value={complianceSearch}
               onChange={(event) => setComplianceSearch(event.target.value)}
             />
@@ -2309,6 +2311,7 @@ function AdminPanel(props: {
               <button className="compliance-main clickable-row" type="button" onClick={() => props.onOpenCompliance(item)}>
                 <div>
                   <strong>{item.establishment_name}</strong>
+                  <small>ID: {item.establishment_id} · HC: {props.establishments.find(est => est.id === item.establishment_id)?.habilitation_number || "Sin informar"}</small>
                   <span>{item.completed ? "Completo" : `Falta: ${formatMissingFields(item.missing_fields)}`}</span>
                 </div>
                 <span className={item.completed ? "pill ok" : "pill warn"}>
@@ -2478,7 +2481,7 @@ function AdminPanel(props: {
             <Search size={18} />
             <input
               aria-label="Buscar establecimientos"
-              placeholder="Buscar por nombre, habilitación, parcela, direccion o telefono"
+              placeholder="Buscar por nombre, ID, HC, parcela, direccion o telefono"
               value={establishmentSearch}
               onChange={(event) => setEstablishmentSearch(event.target.value)}
             />
@@ -2486,7 +2489,7 @@ function AdminPanel(props: {
         </div>
         <div className="table establishment-table data-list">
           <div className="table-row table-head sticky-head">
-            <span>Habilitación</span>
+            <span>ID / HC</span>
             <span>Parcela</span>
             <span>Alojamiento</span>
             <span>Direccion</span>
@@ -2497,7 +2500,7 @@ function AdminPanel(props: {
           </div>
           {filteredEstablishments.map((item) => (
             <button className="table-row clickable-row" key={item.id} onClick={() => props.onOpenEstablishment(item)}>
-              <span>{item.habilitation_number || "Sin informar"}</span>
+              <span>ID: {item.id}<br />HC: {item.habilitation_number || "Sin informar"}</span>
               <span>{item.parcel_number ?? "-"}</span>
               <strong>{item.accommodation_name ?? item.establishment_name}</strong>
               <span>{item.address ?? "-"}</span>

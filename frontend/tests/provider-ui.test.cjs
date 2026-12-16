@@ -37,3 +37,8 @@ test('bar labels always render count and percentage together', () => {
     assert.ok(html.includes(`<strong>${count} (${count ? '47.21' : '0.00'}%)</strong>`));
   }
 });
+
+test('provider identifiers remain explicit in lists and profiles', () => {
+  for (const text of ['ID: {props.establishment.id} · HC:', 'ID: {props.selectedProfile.id} · HC:', 'ID: {item.id}<br />HC:', 'ID: {item.id} · HC:', 'ID: {item.establishment_id} · HC:']) assert.ok(source.includes(text), text);
+  assert.ok(source.includes(['item.id,', '        item.habilitation_number,'].join(String.fromCharCode(10))));
+});
