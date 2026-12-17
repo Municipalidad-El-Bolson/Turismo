@@ -298,8 +298,8 @@ export default function Home() {
   const [selectedProfileEntries, setSelectedProfileEntries] = useState<Entry[]>([]);
   const [weekStart, setWeekStart] = useState(currentWeek);
   const [occupancySegment, setOccupancySegment] = useState<OccupancySegment>("general");
-  const [occupiedPlaces, setOccupiedPlaces] = useState(0);
-  const [occupiedUnits, setOccupiedUnits] = useState(0);
+  const [occupiedPlaces, setOccupiedPlaces] = useState<number | "">("");
+  const [occupiedUnits, setOccupiedUnits] = useState<number | "">("");
   const [notes, setNotes] = useState("");
   const [period, setPeriod] = useState("monthly");
   const [compliancePeriod, setCompliancePeriod] = useState("week");
@@ -382,6 +382,7 @@ export default function Home() {
 
   async function saveEntry(edited?: Entry) {
     if (!user) return false;
+    if (!edited && (occupiedPlaces === "" || occupiedUnits === "")) { setMessage("Completá plazas y unidades; ingresá 0 si no hubo ocupación."); return false; }
     const payload = edited ? {
       week_start: edited.week_start,
       occupancy_segment: edited.occupancy_segment ?? "general",
@@ -391,8 +392,8 @@ export default function Home() {
     } : {
       week_start: weekStart,
       occupancy_segment: occupancySegment,
-      occupied_places: occupiedPlaces,
-      occupied_units: occupiedUnits,
+      occupied_places: Number(occupiedPlaces),
+      occupied_units: Number(occupiedUnits),
       notes,
     };
 
@@ -892,13 +893,13 @@ function EstablishmentPanel(props: {
   entries: Entry[];
   weekStart: string;
   occupancySegment: OccupancySegment;
-  occupiedPlaces: number;
-  occupiedUnits: number;
+  occupiedPlaces: number | "";
+  occupiedUnits: number | "";
   notes: string;
   onWeekChange: (value: string) => void;
   onOccupancySegmentChange: (value: OccupancySegment) => void;
-  onPlacesChange: (value: number) => void;
-  onUnitsChange: (value: number) => void;
+  onPlacesChange: (value: number | "") => void;
+  onUnitsChange: (value: number | "") => void;
   onNotesChange: (value: string) => void;
   onSave: (edited?: Entry) => Promise<boolean>;
   onSelectEmptyDate: (date: string) => void;
@@ -950,10 +951,10 @@ function EstablishmentPanel(props: {
     : ["general"];
   const calendarDays = useMemo(() => calendarDaysFor(props.weekStart), [props.weekStart]);
   const availablePlaces = typeof props.establishment.places === "number"
-    ? Math.max(props.establishment.places - props.occupiedPlaces, 0)
+    ? Math.max(props.establishment.places - Number(props.occupiedPlaces), 0)
     : undefined;
   const availableUnits = typeof props.establishment.units === "number"
-    ? Math.max(props.establishment.units - props.occupiedUnits, 0)
+    ? Math.max(props.establishment.units - Number(props.occupiedUnits), 0)
     : undefined;
   const selectedCorrectionField = correctionFields.find((field) => field.value === correctionField) ?? correctionFields[0];
 
@@ -974,8 +975,8 @@ function EstablishmentPanel(props: {
       (entry) => entry.week_start === props.weekStart && (entry.occupancy_segment ?? "general") === segment,
     );
     if (!matchingEntry) {
-      props.onPlacesChange(0);
-      props.onUnitsChange(0);
+      props.onPlacesChange("");
+      props.onUnitsChange("");
       props.onNotesChange("");
       return;
     }
@@ -990,8 +991,8 @@ function EstablishmentPanel(props: {
       (entry) => entry.week_start === value && (entry.occupancy_segment ?? "general") === props.occupancySegment,
     );
     if (!matchingEntry) {
-      props.onPlacesChange(0);
-      props.onUnitsChange(0);
+      props.onPlacesChange("");
+      props.onUnitsChange("");
       props.onNotesChange("");
       return;
     }
@@ -1139,8 +1140,8 @@ function EstablishmentPanel(props: {
               <input
                 type="number"
                 min="0"
-                value={props.occupiedPlaces}
-                onChange={(event) => props.onPlacesChange(Number(event.target.value))}
+                required step="1" inputMode="numeric" onFocus={(event) => { if (event.currentTarget.value === "0") event.currentTarget.select(); }} onBlur={(event) => { if (event.currentTarget.value !== "") event.currentTarget.value = String(Number(event.currentTarget.value)); }} value={props.occupiedPlaces}
+                onChange={(event) => props.onPlacesChange(event.target.value === "" ? "" : Number(event.target.value))}
               />
             </label>
             <label>
@@ -1148,8 +1149,8 @@ function EstablishmentPanel(props: {
               <input
                 type="number"
                 min="0"
-                value={props.occupiedUnits}
-                onChange={(event) => props.onUnitsChange(Number(event.target.value))}
+                required step="1" inputMode="numeric" onFocus={(event) => { if (event.currentTarget.value === "0") event.currentTarget.select(); }} onBlur={(event) => { if (event.currentTarget.value !== "") event.currentTarget.value = String(Number(event.currentTarget.value)); }} value={props.occupiedUnits}
+                onChange={(event) => props.onUnitsChange(event.target.value === "" ? "" : Number(event.target.value))}
               />
             </label>
           </div>
@@ -1224,17 +1225,18 @@ function EntryEditDialog({ entry, onSave, onClose }: {
   onClose: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [draft, setDraft] = useState({ ...entry });
+  const [draft, setDraft] = useState<Omit<Entry, "occupied_places" | "occupied_units"> & { occupied_places: number | ""; occupied_units: number | "" }>({ ...entry });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => { dialog.current?.showModal(); }, []);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
+    if (draft.occupied_places === "" || draft.occupied_units === "") { setError("Completá plazas y unidades; 0 es válido."); return; }
     setSaving(true);
     setError("");
     try {
-      if (await onSave(draft)) onClose();
+      if (await onSave({ ...draft, occupied_places: Number(draft.occupied_places), occupied_units: Number(draft.occupied_units) })) onClose();
       else setError("No se pudo guardar. Tus cambios siguen aquí para reintentar.");
     } catch {
       setError("No se pudo guardar. Tus cambios siguen aquí para reintentar.");
@@ -1247,8 +1249,8 @@ function EntryEditDialog({ entry, onSave, onClose }: {
         <p>{entry.week_start} · {occupancySegmentLabels[(entry.occupancy_segment ?? "general") as OccupancySegment]}</p>
         <fieldset disabled={saving}>
           <div className="field-grid">
-            <label>Plazas ocupadas<input autoFocus type="number" min="0" step="1" required value={draft.occupied_places} onChange={(event) => setDraft({ ...draft, occupied_places: Number(event.target.value) })} /></label>
-            <label>Unidades ocupadas<input type="number" min="0" step="1" required value={draft.occupied_units} onChange={(event) => setDraft({ ...draft, occupied_units: Number(event.target.value) })} /></label>
+            <label>Plazas ocupadas<input autoFocus type="number" min="0" step="1" required inputMode="numeric" onFocus={(event) => { if (event.currentTarget.value === "0") event.currentTarget.select(); }} onBlur={(event) => { if (event.currentTarget.value !== "") event.currentTarget.value = String(Number(event.currentTarget.value)); }} value={draft.occupied_places} onChange={(event) => setDraft({ ...draft, occupied_places: event.target.value === "" ? "" : Number(event.target.value) })} /></label>
+            <label>Unidades ocupadas<input type="number" min="0" step="1" required inputMode="numeric" onFocus={(event) => { if (event.currentTarget.value === "0") event.currentTarget.select(); }} onBlur={(event) => { if (event.currentTarget.value !== "") event.currentTarget.value = String(Number(event.currentTarget.value)); }} value={draft.occupied_units} onChange={(event) => setDraft({ ...draft, occupied_units: event.target.value === "" ? "" : Number(event.target.value) })} /></label>
           </div>
           <label>Observaciones<textarea value={draft.notes ?? ""} onChange={(event) => setDraft({ ...draft, notes: event.target.value })} /></label>
         </fieldset>
